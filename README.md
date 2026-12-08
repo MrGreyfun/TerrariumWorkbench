@@ -48,5 +48,6 @@ The original Terrarium Workbench code is licensed under the [MIT License](LICENS
 ## Acknowledgements
 
 - **KohakuTerrarium (KT)** provides the agent runtime and APIs that Workbench builds on.
+- **ComfyUI** inspired the look and feel of Workbench's canvas.
 - **DeepSeek Harness** inspired Workbench's Trajectory view.
 - **Codex** and **Claude Code** inspired parts of Workbench's visual design.
