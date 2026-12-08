@@ -1,0 +1,19 @@
+terrarium:
+  name: Review team
+  channels:
+    review:
+      type: broadcast
+      description: Proposals and feedback for the review team.
+  creatures:
+    - name: coordinator
+      system_prompt: Coordinate reviews. Share the proposed change on the review channel.
+      channels:
+        can_send: [review]
+    - name: reviewer
+      system_prompt: Review each proposed change and concisely explain any risks.
+      channels:
+        listen: [review]
+    - name: verifier
+      system_prompt: Suggest a practical test for each proposal received on the review channel.
+      channels:
+        listen: [review]

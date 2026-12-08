@@ -1,0 +1,52 @@
+# Terrarium Workbench
+
+Terrarium Workbench is a canvas-based interface for [KohakuTerrarium (KT)](https://github.com/Kohaku-Lab/KohakuTerrarium). Chat with Creatures and Channels on the canvas, configure Creatures, inspect system prompts and tool calls, and follow agent activity in the Trajectory view.
+
+Current development focuses on the interface and its Python adapter. Workbench uses a maintained fork of KT as its backend. We aim to keep the fork close to upstream by regularly incorporating KT updates and making Workbench-specific runtime changes as needed.
+
+https://github.com/user-attachments/assets/284c2c21-ef66-41bf-bb0d-8ee4923ae83f
+
+## Installation
+
+### 1. Install the KT backend
+
+~~~sh
+git clone --branch workbench/backend --single-branch https://github.com/MrGreyfun/KohakuTerrarium.git KohakuTerrarium-workbench
+cd KohakuTerrarium-workbench
+uv venv
+uv pip install -e ".[dev]"
+~~~
+
+Activate the KT virtual environment, then follow the KT quick start to configure a model provider and set a default model. [KohakuTerrarium quick start](https://github.com/MrGreyfun/KohakuTerrarium/blob/workbench/backend/README.md#quick-start)
+
+### 2. Build and run Workbench
+
+With the KT virtual environment active, run these commands from the Terrarium Workbench checkout.
+
+~~~sh
+npm --prefix web ci
+npm --prefix web run build
+python -m workbench
+~~~
+
+Open [http://127.0.0.1:8010](http://127.0.0.1:8010), add a project folder, and start a session.
+
+Development and testing used Python 3.13.18 and Node.js 26.13.1 on Windows.
+
+## Contributing
+
+Pull requests are welcome. Start a GitHub Discussion before opening a PR for any item on the [TODO list](docs/TODO.md), a new feature, or a change to existing behavior. Outline your approach there and link the discussion from the PR. Bug fixes outside the TODO list can go straight to a PR.
+
+Please write issues, discussions, and pull requests in English. Use the [bug report form](.github/ISSUE_TEMPLATE/bug-report.yml) to report bugs and include steps to reproduce them. Use the [pull request template](.github/pull_request_template.md) to describe your changes and how you verified them. For UI bugs and interface changes, include a screenshot or short recording where possible.
+
+We may close an issue or PR when information we requested is still needed to reproduce the bug or review the change. You can ask us to reopen it once you add the missing details.
+
+## License
+
+The original Terrarium Workbench code is licensed under the [MIT License](LICENSE). The separately installed KT backend is distributed under the [KohakuTerrarium License 1.0](https://github.com/MrGreyfun/KohakuTerrarium/blob/workbench/backend/LICENSE).
+
+## Acknowledgements
+
+- **KohakuTerrarium (KT)** provides the agent runtime and APIs that Workbench builds on.
+- **DeepSeek Harness** inspired Workbench's Trajectory view.
+- **Codex** and **Claude Code** inspired parts of Workbench's visual design.

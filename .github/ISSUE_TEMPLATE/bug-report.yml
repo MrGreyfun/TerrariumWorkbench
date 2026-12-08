@@ -1,0 +1,30 @@
+name: Bug report
+description: Report something that does not work as expected in Terrarium Workbench.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe what you saw and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the actions that trigger the bug. If it happens intermittently, describe what you were doing and how often it happens.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the OS, browser, and Workbench or KohakuTerrarium version or commit if relevant and known.
+
+  - type: upload
+    id: screenshots
+    attributes:
+      label: Screenshots or recording
+      description: For UI issues, please attach a screenshot or short recording. If you cannot capture one, describe the affected view in the report.

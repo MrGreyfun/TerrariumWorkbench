@@ -1,0 +1,69 @@
+export async function request(url, { method = 'GET', body, signal } = {}) {
+  const response = await fetch(url, {
+    method,
+    signal,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = response.headers.get('content-type')?.includes('application/json')
+    ? await response.json()
+    : null
+  if (!response.ok) {
+    const detail = data?.detail
+    const error = new Error(
+      (typeof detail === 'string' ? detail : detail?.message) ||
+      (Array.isArray(detail) ? detail.map(item => item.msg).join('; ') : '') ||
+      `KT request failed (${response.status})`,
+    )
+    error.status = response.status
+    throw error
+  }
+  return data
+}
+
+export function requestMessageQueue(graphId, creatureId, { id, steer, ...options } = {}) {
+  const base = `/api/workbench/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(creatureId)}/message-queue`
+  const entry = id === undefined ? '' : `/${encodeURIComponent(id)}`
+  return request(`${base}${entry}${steer ? '/steer' : ''}`, options)
+}
+
+export async function selectPath(kind, path, directory, signal) {
+  try {
+    const result = await request('/api/workbench/select-path', { method: 'POST', body: { kind, path, directory }, signal })
+    return result.path
+  } catch (error) {
+    if (error.status === 404) {
+      throw new Error('Restart the Workbench backend to use the system path chooser. You can also enter the path manually.')
+    }
+    throw error
+  }
+}
+
+export function modelCapabilities(settingsPath, model, signal) {
+  return request(`${settingsPath.replace(/\/settings$/, '/model-capabilities')}?model=${encodeURIComponent(model)}`, { signal })
+}
+
+export async function saveModelSettings(settingsPath, change) {
+  try {
+    return await request(settingsPath, { method: 'PATCH', body: change })
+  } catch (error) {
+    if (error.status !== 405) throw error
+  }
+
+  // Older Workbench servers use PUT for the complete settings form.
+  const current = await request(settingsPath)
+  const model = change.model ?? current.model
+  const capabilities = model === current.model ? current.capabilities : await modelCapabilities(settingsPath, model)
+  const { reasoning_effort: previousEffort, ...sampling } = current.parameters
+  const parameters = Object.fromEntries(Object.entries(sampling).filter(([key]) => capabilities[key]))
+  const effort = Object.hasOwn(change, 'reasoning_effort') ? change.reasoning_effort : previousEffort
+  if (effort != null && (Object.hasOwn(change, 'reasoning_effort') || capabilities.reasoning_effort?.includes(effort))) {
+    parameters.reasoning_effort = effort
+  }
+  return request(settingsPath, { method: 'PUT', body: { model, parameters, prompt: current.prompt, root: current.pending_root } })
+}
+
+export function socketUrl(path) {
+  const { host, protocol } = window.location
+  return `${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}${path}`
+}
