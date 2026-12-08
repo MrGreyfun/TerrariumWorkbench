@@ -1,10 +1,10 @@
 # Terrarium Workbench
 
+https://github.com/user-attachments/assets/284c2c21-ef66-41bf-bb0d-8ee4923ae83f
+
 Terrarium Workbench is a canvas-based interface for [KohakuTerrarium (KT)](https://github.com/Kohaku-Lab/KohakuTerrarium). Chat with Creatures and Channels on the canvas, configure Creatures, inspect system prompts and tool calls, and follow agent activity in the Trajectory view.
 
 Current development focuses on the interface and its Python adapter. Workbench uses a maintained fork of KT as its backend. We aim to keep the fork close to upstream by regularly incorporating KT updates and making Workbench-specific runtime changes as needed.
-
-https://github.com/user-attachments/assets/284c2c21-ef66-41bf-bb0d-8ee4923ae83f
 
 ## Installation
 
