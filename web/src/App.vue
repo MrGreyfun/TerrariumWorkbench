@@ -237,7 +237,10 @@ async function stopSession() {
           <div class="project-heading" :class="{ active: project?.id === item.id && (!graph || collapsed.has(item.id)) }">
             <button class="icon-button project-fold" :aria-expanded="!collapsed.has(item.id)"
               :aria-label="`${collapsed.has(item.id) ? 'Expand' : 'Collapse'} ${item.name}`"
-              @click="toggleProject(item.id)"><UiIcon name="chevron" /></button>
+              @click="toggleProject(item.id)">
+              <UiIcon v-if="item.id" class="project-folder" :name="collapsed.has(item.id) ? 'folder' : 'folderOpen'" />
+              <UiIcon class="project-chevron" name="chevron" />
+            </button>
             <button class="project-row" :title="item.path" @click="item.id ? chooseProject(item.id) : toggleProject(null)">
               {{ item.name }}
             </button>
@@ -343,7 +346,8 @@ async function stopSession() {
           </section>
         </template>
         <div v-else class="empty-state">
-          <span class="empty-icon" aria-hidden="true">{{ state.draft ? '◇' : '▱' }}</span>
+          <span v-if="state.draft" class="empty-icon" aria-hidden="true">◇</span>
+          <UiIcon v-else class="empty-folder" name="folder" />
           <h1>{{ state.draft ? 'Add your first Creature' : project ? project.name : 'Open a project' }}</h1>
           <p v-if="state.draft">A Creature is a reusable agent. Add others and connect them when you need them to collaborate.</p>
           <p v-else-if="project">{{ project.path }}</p>
