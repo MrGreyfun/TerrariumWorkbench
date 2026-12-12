@@ -1,0 +1,100 @@
+<script setup>
+import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, onMounted, ref, shallowRef, watch } from 'vue'
+import { convertMarkup } from '../../ktui/markup.js'
+import { repairSpec } from '../../ktui/repair.js'
+import UiIcon from '../UiIcon.vue'
+import './chatUi.css'
+
+const UiTree = defineAsyncComponent(() => import('../../ktui/UiTree.vue'))
+const props = defineProps({ chat: Object, row: Object, part: Object })
+const emit = defineEmits(['resize'])
+const panel = ref()
+const expandButton = ref()
+const expanded = ref(false)
+const spec = shallowRef()
+const problem = ref('')
+const skipped = ref(0)
+const streaming = computed(() => props.part?.streaming)
+const stateKey = computed(() => props.row.eventId || `${props.row.turn}:${props.part.block}`)
+const stateError = computed(() => props.chat.ui.errors.get(stateKey.value))
+const widget = computed(() => ({
+  spec: spec.value, state: props.chat.ui.stateFor(props.row, props.part?.block),
+  closed: Boolean(props.row.closed || streaming.value), streaming: streaming.value,
+}))
+const host = {
+  setState: patch => props.chat.ui.setState(props.row, props.part?.block, patch),
+  send: (name, data) => props.chat.ui.send(props.row, name, data),
+  say: text => props.chat.ui.say(text),
+  get sayBlocked() { return props.chat.submitting ? 'Sending a message…' : '' },
+}
+
+// Keep the last drawable tree while a token or an expression is incomplete.
+watch([() => props.part?.source, () => props.row.spec, streaming], () => {
+  problem.value = ''
+  try {
+    const input = props.part ? convertMarkup(props.part.source, {
+      dropOpenDiagram: streaming.value, holdOpenHtml: streaming.value,
+    }) : props.row.spec
+    const repaired = repairSpec(input)
+    if (repaired.fatal.length) throw new Error(repaired.fatal[0].join(' — '))
+    spec.value = repaired.spec
+    skipped.value = repaired.skipped.length
+  } catch (error) {
+    if (!streaming.value) problem.value = error.message
+  }
+}, { immediate: true })
+
+onErrorCaptured(error => {
+  problem.value = error.message
+  return false
+})
+
+// A native popover escapes the Vue Flow transform without moving the tree.
+function toggleExpanded() {
+  if (expanded.value) {
+    panel.value.hidePopover()
+    panel.value.removeAttribute('popover')
+  } else {
+    panel.value.setAttribute('popover', 'manual')
+    panel.value.showPopover()
+  }
+  expanded.value = !expanded.value
+  expandButton.value.focus({ preventScroll: true })
+}
+
+function escape(event) {
+  if (!expanded.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  toggleExpanded()
+}
+
+let observer
+onMounted(() => {
+  observer = new ResizeObserver(() => { if (!expanded.value) emit('resize') })
+  observer.observe(panel.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
+</script>
+
+<template>
+  <section ref="panel" class="chat-ui" :class="{ expanded }" @keydown.esc="escape">
+    <header class="chat-ui-bar">
+      <UiIcon name="layers" />
+      <span>{{ row.title || 'Interactive' }}</span>
+      <small v-if="streaming">Rendering…</small>
+      <small v-else-if="row.closed">Closed</small>
+      <button ref="expandButton" type="button" :aria-label="expanded ? 'Collapse widget' : 'Expand widget'" :aria-expanded="expanded" @click="toggleExpanded">
+        <UiIcon :name="expanded ? 'collapse' : 'expand'" />
+      </button>
+    </header>
+    <details v-if="problem" class="chat-ui-problem">
+      <summary>Could not display this block</summary>
+      <p>{{ problem }}</p>
+      <pre>{{ part?.source || JSON.stringify(row.spec, null, 2) }}</pre>
+    </details>
+    <UiTree v-else-if="spec" :widget="widget" :host="host" />
+    <p v-if="stateError" class="chat-ui-note" role="status">{{ stateError }}</p>
+    <p v-else-if="skipped && !streaming && !problem" class="chat-ui-note">Some elements could not be displayed.</p>
+  </section>
+</template>

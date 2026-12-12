@@ -37,7 +37,7 @@ function close() {
 }
 
 async function open(event, node = null) {
-  if (!props.enabled || busy.value || deleting.value || event.target.closest?.('input, textarea, select, [contenteditable], a, button')) return
+  if (!props.enabled || busy.value || deleting.value || event.target.closest?.('.chat-ui, input, textarea, select, [contenteditable], a, button')) return
   if (!window.getSelection()?.isCollapsed) return
   event.preventDefault()
   pointer = { x: event.clientX, y: event.clientY }
@@ -150,7 +150,7 @@ function keydown(event) {
       return
     }
   }
-  if (event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]') ||
+  if (event.target.closest?.('.chat-ui, input, textarea, select, [contenteditable], [role="textbox"]') ||
       !window.getSelection()?.isCollapsed) return
   const node = menu.value?.node || props.canvas?.selectedNode
   const action = canvasShortcut(event, node?.kind, Boolean(clipboard.value && props.projectId))

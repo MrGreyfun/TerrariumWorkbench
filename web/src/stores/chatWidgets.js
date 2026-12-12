@@ -3,7 +3,7 @@ const kinds = {
   'kt.progress': 'progress', 'kt.notification': 'notification',
 }
 
-const widgetFrames = new Set(['widget', 'widget_update', 'widget_close', 'ui_reply_ack', 'ui_supersede'])
+const widgetFrames = new Set(['widget', 'widget_update', 'widget_close', 'widget_state', 'ui_reply_ack', 'ui_supersede'])
 export const isWidgetFrame = frame => widgetFrames.has(frame.type)
 export const widgetEventId = frame => frame.update_target ?? frame.widget_id ?? frame.ui_event_id
   ?? frame.payload?.event_id ?? frame.event_id
@@ -16,6 +16,15 @@ export function mergeWidget(row, incoming) {
   if (incoming.specAt >= row.specAt) {
     row.spec = incoming.spec
     row.specAt = incoming.specAt
+    if (incoming.role === 'widget') row.title = incoming.title
+  }
+  if (incoming.role === 'widget') {
+    if (incoming.stateAt >= row.stateAt) {
+      row.state = incoming.state
+      row.stateAt = incoming.stateAt
+    }
+    row.closed ||= incoming.closed
+    return row
   }
   if (incoming.resolved && !row.resolved) {
     row.state = incoming.state
@@ -25,10 +34,40 @@ export function mergeWidget(row, incoming) {
   return row
 }
 
+function applyRichWidget(messages, row, frame, eventId, at) {
+  const payload = frame.patch ?? frame.payload ?? frame
+  if (frame.type === 'widget' && !frame.update_target) {
+    const incoming = {
+      id: `widget:${eventId}`, eventId, role: 'widget', renderer: payload.renderer,
+      title: payload.title || '', spec: payload.spec || {}, surface: frame.surface || 'chat',
+      at, specAt: at, state: payload.state || {}, stateAt: at, closed: false,
+    }
+    if (row) return mergeWidget(row, incoming)
+    messages.push(incoming)
+    return messages.at(-1)
+  }
+  if (!row) return null
+  if (frame.type === 'widget_close') row.closed = true
+  if (payload.state && at >= row.stateAt) {
+    row.state = payload.state
+    row.stateAt = at
+  }
+  if ((frame.type === 'widget_update' || frame.update_target) && at >= row.specAt) {
+    row.spec = payload.spec ?? row.spec
+    row.title = payload.title ?? row.title
+    row.specAt = at
+  }
+  return row
+}
+
 // KT records opens and patches in different event shapes from the live stream.
 export function applyWidgetFrame(messages, frame, at, { history = false, snapshot = false, recover = false } = {}) {
   const eventId = widgetEventId(frame)
   if (typeof eventId !== 'string' || !eventId) return null
+  const widget = messages.find(message => message.id === `widget:${eventId}`)
+  const renderer = frame.payload?.renderer ?? frame.renderer
+  if (widget || renderer === 'kt.ui') return applyRichWidget(messages, widget, frame, eventId, at)
+  if (frame.type === 'widget_state') return null
   const row = messages.find(message => message.id === `prompt:${eventId}`)
   if ((frame.type === 'widget' && frame.update_target) || frame.type === 'widget_update') {
     const patch = frame.patch ?? frame.payload

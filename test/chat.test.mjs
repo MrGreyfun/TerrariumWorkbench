@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createChat, creatureKey, historyMessages, mergeMessage } from '../web/src/stores/chat.js'
+import { clientHello } from '../web/src/stores/chatUi.js'
 import { contextStats } from '../web/src/stores/chatStats.js'
 import { presentTool } from '../web/src/stores/toolTranscript.js'
 import { createTrajectory, projectTrajectory } from '../web/src/stores/trajectory.js'
@@ -509,7 +510,7 @@ test('queues images, deduplicates delivery and restores a failed image turn', as
   state.attachments = [image]
   state.draft = 'Look here'
   assert.equal(await chat.send(root, state.draft, [image]), true)
-  assert.deepEqual(socket.sent, [])
+  assert.deepEqual(socket.sent, [clientHello])
   assert.deepEqual(sent.content.map(part => part.type), ['text', 'image_url'])
   assert.equal(sent.content[1].image_url.url, image.url)
   assert.deepEqual(state.messageQueue.messages.map(message => message.id), [sent.id])
@@ -862,7 +863,7 @@ test('answers an ask_user prompt once and waits for KT to accept it', async t =>
   // The first reply wins, and an unknown prompt has nothing to answer.
   assert.equal(chat.replyToPrompt(root, 'ask_1', 'submit', { text: 'red' }), false)
   assert.equal(chat.replyToPrompt(root, 'missing', 'submit', {}), false)
-  assert.equal(socket.sent.length, 1)
+  assert.equal(socket.sent.length, 2)
   receive({ type: 'widget_close', event_id: 'ask_1', payload: { reason: 'replied', action_id: 'submit' } })
   receive({ type: 'ui_reply_ack', event_id: 'ask_1', status: 'accepted' })
   assert.equal(rows[0].state, 'replied')
@@ -945,7 +946,7 @@ test('edits and withdraws waiting messages and only injects an explicitly steere
   const [first, second, third] = state.messageQueue.messages
   assert.deepEqual(chat.forNode(worker).messageQueue.messages, [])
   assert.deepEqual(state.messages, [])
-  assert.deepEqual(socket.sent, [])
+  assert.deepEqual(socket.sent, [clientHello])
   assert.equal(await chat.changeMessageQueue(root, first.id, 'edit', 'check integration tests'), true)
   assert.equal(await chat.changeMessageQueue(root, second.id, 'withdraw'), true)
   assert.equal(await chat.changeMessageQueue(root, third.id, 'steer'), true)
@@ -1365,4 +1366,66 @@ test('hydrates missing media from history details and tool snapshots', async t =
   assert.equal(row.media[0].url, mediaUrl)
   await chat.loadHistory(worker)
   assert.equal(chat.forNode(worker).messages[0].media[0].url, mediaUrl)
+})
+
+test('KT UI isolates inline state by Creature, turn and block during history replay', async t => {
+  const { chat, root, worker, socket, receive } = fixtureChat(t)
+  socket.onopen()
+  assert.equal(socket.sent[0].renderers['kt.ui'], 1)
+  receive({ type: 'text', source: 'worker', turn_index: 2, branch_id: 1, content: '<ui><text>test</text></ui>' })
+  const { ui, messages } = chat.forNode(worker)
+  const row = messages[0]
+  const frame = { type: 'inline_ui_state', source: 'worker', ui_turn: 2, ui_branch: 1, block: '00112233.0', state: { n: 3 } }
+  receive(frame)
+  assert.equal(ui.stateFor(row, frame.block).n, 3)
+  assert.equal(chat.forNode(root).ui.stateFor(row, frame.block), undefined)
+  assert.equal(ui.stateFor(row, '00112233.1'), undefined)
+  ui.setState(row, frame.block, { n: 5 })
+  ui.setState(row, frame.block, { label: 'new' })
+  ui.flushPending()
+  assert.equal(socket.sent.length, 1)
+  receive({ type: 'idle', source: 'worker' })
+  ui.restore(frame, 10)
+  assert.deepEqual(ui.stateFor(row, frame.block), { n: 5, label: 'new' })
+  assert.deepEqual(socket.sent.at(-1), {
+    type: 'inline_ui_state', target: 'worker', ui_turn: 2, ui_branch: 1, block: frame.block, state: { n: 5, label: 'new' },
+  })
+  const orphan = { turn: null }
+  ui.setState(orphan, frame.block, { n: 12 })
+  ui.flushPending()
+  assert.equal(ui.stateFor(orphan, frame.block).n, 12)
+  assert.equal(ui.stateFor({ turn: null }, frame.block), undefined)
+  assert.equal(socket.sent.length, 2)
+  assert.equal(await ui.say('  /clear  '), false)
+})
+
+test('rich widgets reconcile live state, recorded patches, messages and closure', t => {
+  const { chat, socket, root, receive } = fixtureChat(t)
+  socket.onopen()
+  const { messages, ui } = chat.forNode(root)
+  const spec = { root: { type: 'text', value: 'A' } }
+  receive({ type: 'widget', ts: 10, event_id: 'w1', payload: { renderer: 'kt.ui', spec } })
+  receive({ type: 'widget_state', ts: 12, event_id: 'w1', state: { n: 2 } })
+  const history = historyMessages([
+    { type: 'widget', widget_id: 'w1', renderer: 'kt.ui', ts: 10, spec },
+    { type: 'widget_state', widget_id: 'w1', ts: 11, state: { n: 1 } },
+    { type: 'widget_update', widget_id: 'w1', ts: 13, patch: { spec: { root: { type: 'text', value: 'B' } } } },
+  ])
+  for (const row of history) mergeMessage(messages, row)
+  assert.equal(messages.length, 1)
+  const row = messages[0]
+  assert.equal(row.role, 'widget')
+  assert.equal(row.spec.root.value, 'B')
+  assert.deepEqual(row.state, { n: 2 })
+  ui.setState(row, null, { n: 3 })
+  assert.equal(ui.send(row, 'choose', { n: 3 }), true)
+  assert.deepEqual(socket.sent.slice(-2), [
+    { type: 'widget_state', target: 'root', event_id: 'w1', state: { n: 3 } },
+    { type: 'widget_msg', target: 'root', event_id: 'w1', origin: 'renderer', name: 'choose', data: { n: 3 } },
+  ])
+  receive({ type: 'widget_ack', event_id: 'w1', kind: 'message', status: 'unknown' })
+  assert.ok(ui.errors.get('w1'))
+  receive({ type: 'widget_close', event_id: 'w1' })
+  assert.equal(ui.send(row, 'choose', {}), false)
+  assert.equal(row.closed, true)
 })

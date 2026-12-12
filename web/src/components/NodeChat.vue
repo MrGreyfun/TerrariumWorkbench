@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import ImagePreviewDialog from './ImagePreviewDialog.vue'
 import MarkdownText from './MarkdownText.vue'
 import MessageQueue from './MessageQueue.vue'
@@ -14,6 +14,9 @@ import { contextStats } from '../stores/chatStats.js'
 import { clipboardImages, imageTypes, readDraftImage } from '../stores/chatImages.js'
 import { isToastOnly, isWaitingPrompt } from '../stores/chatWidgets.js'
 import { useAnchoredPopover } from '../composables/useAnchoredPopover.js'
+
+const AssistantMessage = defineAsyncComponent(() => import('./widgets/AssistantMessage.vue'))
+const WidgetBlock = defineAsyncComponent(() => import('./widgets/WidgetBlock.vue'))
 
 const props = defineProps({
   chat: Object, name: String, channel: Boolean, focused: Boolean, visible: { type: Boolean, default: true },
@@ -212,10 +215,10 @@ onBeforeUnmount(() => {
 watch([() => props.visible, () => props.reveal?.nonce], ([visible], [wasVisible]) => {
   if (visible) nextTick(() => { if (!locateRevealed() && !wasVisible) scrollToSaved() })
 })
-watch(() => props.chat.messages.map(row => [row.id, row.content, row.state, row.commandState, row.images]), async () => {
-  await nextTick()
-  if (props.visible && stick.value && !locating) scrollToSaved()
-})
+function followReply() {
+  if (props.visible && stick.value && !locating && !loadingOlder.value) scrollToSaved()
+}
+watch(() => props.chat.messages.map(row => [row.id, row.content, row.state, row.commandState, row.images]), followReply, { flush: 'post' })
 
 async function send() {
   const draft = props.chat.draft
@@ -359,13 +362,15 @@ function onKey(event) {
           v-else-if="!isWaitingPrompt(row)" class="chat-message" :class="[row.role, row.kind, { 'own-message': row.role === 'user' || row.own }]"
           :data-message-id="row.id" :data-kind="row.role === 'context' ? row.kind : undefined" :data-at="row.role === 'context' ? row.at : undefined"
         >
-          <strong :class="{ 'visually-hidden': row.role === 'user' || row.own || row.role === 'assistant' || row.role === 'prompt' }">
+          <strong :class="{ 'visually-hidden': row.own || ['user', 'assistant', 'prompt', 'widget'].includes(row.role) }">
             <template v-if="row.role === 'subagent'">
               <UiIcon name="subagent" />{{ row.by }} · {{ row.phase === 'start' ? 'Sub-agent started' : 'Sub-agent result' }}
             </template>
             <template v-else>{{ row.own ? 'You' : row.by || name }}<span v-if="row.kind && row.role !== 'context'"> · {{ row.kind }}</span></template>
           </strong>
           <PromptCard v-if="row.role === 'prompt'" :prompt="row" />
+          <WidgetBlock v-else-if="row.role === 'widget' && visible && chat.ui" :row="row" :chat="chat" @resize="followReply" />
+          <AssistantMessage v-else-if="row.role === 'assistant' && chat.ui && row.content?.includes('<')" :row="row" :chat="chat" :visible="visible" @resize="followReply" @preview="openImage" />
           <MarkdownText v-else-if="row.content && ['assistant', 'channel', 'inbound'].includes(row.role)" :content="row.content" :preview-images="row.role === 'assistant'" @preview="openImage" />
           <div v-else-if="row.content" class="message-text">{{ row.content }}</div>
           <span v-if="row.role === 'subagent' && row.phase === 'result'" class="tool-status subagent-status" :class="row.state">

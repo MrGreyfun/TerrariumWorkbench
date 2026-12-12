@@ -2,6 +2,7 @@ import { reactive, watch } from 'vue'
 import { request, requestMessageQueue, socketUrl } from '../api/kt.js'
 import { boundedRatio, recordChatStats } from './chatStats.js'
 import { imageDraftFromMessage, imageMessageParts, messageImages } from './chatImages.js'
+import { clientHello, createChatUi } from './chatUi.js'
 import { applyWidgetFrame, isToastOnly, isWaitingPrompt, isWidgetFrame, mergeWidget, widgetEventId } from './chatWidgets.js'
 import { preferences } from './preferences.js'
 import { mergeToolMedia, snapshotToolResult, toolOutputText, toolResult, untagToolResult } from './toolMedia.js'
@@ -55,7 +56,7 @@ export function mergeMessage(messages, message) {
       }
       return existing
     }
-    if (message.role === 'prompt') {
+    if (message.role === 'prompt' || message.role === 'widget') {
       return mergeWidget(existing, message)
     }
     if (message.role === 'tool') {
@@ -566,7 +567,17 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
   function forgetNode(key, graphId) {
     clearTimeout(subagentTimers.get(key))
     subagentTimers.delete(key)
+    states.get(nodeId(key, graphId))?.ui?.dispose()
     states.delete(nodeId(key, graphId))
+  }
+
+  function transmit(key, frame) {
+    const creature = graph.value?.creatures.find(item => creatureKey(item.creature_id) === key)
+    if (!creature || chatSocket?.readyState !== 1) return false
+    // KT validates an inline block against the stored assistant message.
+    if (frame.type === 'inline_ui_state' && forNode(key).streamingId === `${frame.ui_turn}:${frame.ui_branch}`) return false
+    chatSocket.send(JSON.stringify({ ...frame, target: creature.name }))
+    return true
   }
 
   function forNode(key, graphId = graph.value?.graph_id) {
@@ -574,6 +585,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     if (!states.has(id)) {
       states.set(id, {
         key, graphId,
+        ui: key.startsWith('creature:') ? createChatUi(frame => transmit(key, frame), text => send(key, text)) : null,
         messages: [], draft: '', scroll: null, mode: 'chat', processing: false, failed: false, failureStatusAt: 0, error: '', notice: '', unread: 0,
         history: null, lastInput: '', model: {}, modelStatusAt: 0, contextStatusAt: 0, streamingId: null, liveTurns: 0, inventory: null,
         stats: { turns: null, cacheHit: null, cacheAt: 0 },
@@ -876,6 +888,8 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     const at = time(frame.ts || frame.timestamp)
     const turn = turnKey(frame)
     const kind = kindOf(frame)
+    if (frame.type === 'inline_ui_state') return chat.ui.restore(frame, at || Date.now())
+    if (frame.type === 'widget_ack') return chat.ui.acknowledge(frame)
     // These frames decide the turn and prompt state that a snapshot of the backend also reports.
     if (TURN_FRAMES.has(frame.type) || isProcessingError(frame)) chat.turnFrames += 1
     if (isWidgetFrame(frame)) {
@@ -970,6 +984,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       chat.liveCompletion = null
       chat.processing = false
       chat.streamingId = null
+      chat.ui.flushPending()
       if (frame.type === 'processing_end') void loadHistory(creatureKey(creature.creature_id), current)
     } else if (frame.type === 'error') {
       chat.error = text(frame.content)
@@ -1018,6 +1033,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       }
       if (!channel) {
         for (const event of events) {
+          if (event.type === 'inline_ui_state') chat.ui.restore(event, time(event.ts || event.timestamp))
           updateFailureStatus(chat, event)
           updateModelStatus(chat, event)
         }
@@ -1147,6 +1163,8 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         connection.chat = Boolean(socket)
         if (socket) {
           socketGeneration += 1
+          socket.send(JSON.stringify(clientHello))
+          for (const key of keys) forNode(key, current.graph_id).ui.flushPending()
           refreshQueues()
           for (const key of keys) void loadHistory(key, current)
         }
@@ -1312,6 +1330,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     promote, stopJob, refreshJobs, revealRecord, revealMessage, setMode, takeReveal,
     subagentRuns, subagentView, loadSubagent, selectSubagent, sendToSubagent,
     close: () => {
+      for (const chat of states.values()) chat.ui?.dispose()
       stopWatch()
       stopSockets()
       clearInterval(jobsTimer)

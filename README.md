@@ -47,6 +47,8 @@ We may close an issue or PR when information we requested is still needed to rep
 
 The original Terrarium Workbench code is licensed under the [MIT License](LICENSE). The separately installed KT backend is distributed under the [KohakuTerrarium License 1.0](https://github.com/MrGreyfun/KohakuTerrarium/blob/workbench/backend/LICENSE).
 
+The [KT UI renderer](web/src/ktui) and the `test/fixtures/kt_ui_*.json` conformance data come from [KohakuTerrarium 2.2.5](https://github.com/MrGreyfun/KohakuTerrarium/tree/c9d10e2d7cf468ab4806da278c5c434d78e092d8) and retain the [KohakuTerrarium License 1.0](web/public/assets/KohakuTerrarium-LICENSE.txt). Workbench adapts the Vue controls, styling, and chat integration. The frontend build includes a copy of that license.
+
 ## Acknowledgements
 
 - **KohakuTerrarium (KT)** provides the agent runtime and APIs that Workbench builds on.
