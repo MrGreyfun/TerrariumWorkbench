@@ -15,19 +15,26 @@ export function createChatUi(transmit, sendText) {
   const local = reactive(new WeakMap())
   const pending = new Map()
   const errors = reactive(new Map())
+  const sending = reactive(new Map())
+  const unsynced = reactive(new Set())
 
   function flush(key) {
     const entry = pending.get(key)
     if (!entry) return
     clearTimeout(entry.timer)
-    if (transmit(entry.frame)) pending.delete(key)
+    if (entry.row.closed || transmit(entry.frame)) {
+      pending.delete(key)
+      unsynced.delete(key)
+    } else {
+      unsynced.add(key)
+    }
   }
 
-  function schedule(key, frame) {
+  function schedule(row, key, frame) {
     const previous = pending.get(key)
     clearTimeout(previous?.timer)
     frame.state = { ...previous?.frame.state, ...frame.state }
-    pending.set(key, { frame, timer: setTimeout(() => flush(key), 350) })
+    pending.set(key, { row, frame, timer: setTimeout(() => flush(key), 350) })
   }
 
   function restore(frame, at) {
@@ -49,7 +56,7 @@ export function createChatUi(transmit, sendText) {
     if (row.role === 'widget') {
       row.state = state
       row.stateAt = Date.now()
-      schedule(row.eventId, { type: 'widget_state', event_id: row.eventId, state: patch })
+      schedule(row, row.eventId, { type: 'widget_state', event_id: row.eventId, state: patch })
     } else if (block) {
       const address = addressFor(row, block)
       if (!address) {
@@ -58,7 +65,7 @@ export function createChatUi(transmit, sendText) {
       }
       const key = `${row.turn}:${block}`
       states.set(key, { at: Date.now(), state })
-      schedule(key, { type: 'inline_ui_state', ...address, state: patch })
+      schedule(row, key, { type: 'inline_ui_state', ...address, state: patch })
     }
   }
 
@@ -66,20 +73,37 @@ export function createChatUi(transmit, sendText) {
     if (row.closed || !row.eventId || !name) return false
     flush(row.eventId)
     const sent = transmit({ type: 'widget_msg', event_id: row.eventId, name, data, origin })
-    if (sent) errors.delete(row.eventId)
-    else errors.set(row.eventId, 'Disconnected. Try again after reconnecting.')
+    if (sent) {
+      sending.set(row.eventId, (sending.get(row.eventId) || 0) + 1)
+      errors.delete(row.eventId)
+    } else errors.set(row.eventId, 'Disconnected. Try again after reconnecting.')
     return sent
   }
 
   function acknowledge(frame) {
-    if (frame.status === 'accepted') errors.delete(frame.event_id)
-    else errors.set(frame.event_id, frame.kind === 'message'
-      ? 'Message was not delivered. The interaction may have ended.'
-      : 'Changes are available locally only.')
+    const id = frame.event_id
+    if (frame.kind === 'message') {
+      const remaining = (sending.get(id) || 1) - 1
+      if (remaining) sending.set(id, remaining)
+      else sending.delete(id)
+    }
+    if (frame.status === 'accepted') return
+    if (frame.kind !== 'message') errors.set(id, 'Changes are available locally only.')
+    else if (frame.status === 'rate_limited') errors.set(id, 'Too many messages. Wait a moment and try again.')
+    else errors.set(id, 'Message was not delivered. The interaction may have ended.')
+  }
+
+  function disconnected() {
+    // An action may already have reached its tool. Never send it twice.
+    for (const id of sending.keys()) {
+      errors.set(id, 'Delivery could not be confirmed. Check the conversation before sending again.')
+    }
+    sending.clear()
   }
 
   return {
-    stateFor, setState, restore, send, acknowledge, errors,
+    stateFor, setState, restore, send, acknowledge, disconnected, errors, sending, unsynced,
+    localOnly: (row, block) => Boolean(block && local.get(row)?.[block]),
     say(text) {
       const message = String(text ?? '').trim()
       if (!message || message.startsWith('/')) return false

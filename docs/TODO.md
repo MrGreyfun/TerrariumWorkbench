@@ -20,7 +20,7 @@ Before opening a PR for any item on this list, outline your approach in a GitHub
 ## Chat, canvas, and widgets
 
 - [ ] **Refine the chat composer in narrow canvas nodes.** The input, persistent controls, and status indicators compete for space as a node gets narrower. Make them easy to find and use at that width.
-- [ ] **Support KT apps and declarative widgets.** Some KT tools return interactive content, such as a form or panel. Render it in chat or on the canvas as requested, reuse KT's isolation, and restore active interactions after reconnecting.
+- [x] **Support KT apps and declarative widgets.** Creature panels and Focus Chat share interactive replies, sandboxed apps and navigation to tools still waiting for input after reconnecting.
 - [ ] **Support KT proposals to adjust the current view.** An agent helping debug a run could suggest showing only tool calls in the Trajectory view. Show the proposal in the requesting window, apply it after user confirmation, and handle proposals that expire or no longer match the current view.
 
 ## Runtime compatibility

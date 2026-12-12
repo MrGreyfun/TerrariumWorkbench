@@ -6,7 +6,8 @@ import { buildSrcdoc, cleanHosts, readTheme } from '../../ktui/appDocument.js'
 import { appContext, parkFrame, resumeFrame } from './appFrames.js'
 
 const props = defineProps({
-  widget: Object, host: Object, html: String, title: String, fixedHeight: Number, path: String, deliveryError: String,
+  widget: Object, host: Object, html: String, title: String, fixedHeight: Number, path: String,
+  deliveryError: String, sending: Boolean,
 })
 const { row, block, expanded } = inject(appContext)
 const container = ref()
@@ -145,7 +146,7 @@ onBeforeUnmount(() => {
     <div v-else-if="error" class="app-feedback" role="alert">{{ error }} <button type="button" @click="load">Retry</button></div>
     <div ref="container" class="app-content" :style="{ '--app-height': frameHeight + 'px' }" />
     <div v-if="scriptError" class="app-feedback" role="alert">{{ scriptError }} <button type="button" @click="load">Reload</button></div>
-    <div v-else-if="sent && !deliveryError" class="app-feedback" role="status">Sent · {{ sent }}</div>
+    <div v-else-if="sent && !sending && !deliveryError" class="app-feedback" role="status">Sent · {{ sent }}</div>
   </div>
 </template>
 

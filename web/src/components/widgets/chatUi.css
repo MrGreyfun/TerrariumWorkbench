@@ -26,6 +26,9 @@
   box-shadow: 0 18px 80px #15281f30;
 }
 .chat-ui::backdrop { background: #15281f59; }
+.chat-ui-placeholder { height: 128px; }
+.chat-app .chat-ui-placeholder { height: min(220px, 65dvh); }
+.chat-app .chat-ui-placeholder.canvas { height: min(380px, 55dvh); }
 .chat-ui-bar {
   display: flex;
   align-items: center;

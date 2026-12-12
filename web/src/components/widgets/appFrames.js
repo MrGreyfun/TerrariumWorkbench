@@ -5,6 +5,10 @@ export const appContext = Symbol('chat-app')
 // Older browsers recreate the document using the shared KT state instead.
 const parked = new WeakMap()
 
+export function hasParkedFrame(row) {
+  return Boolean(parked.get(row)?.size)
+}
+
 export function parkFrame(row, slot, entry) {
   const { frame } = entry
   if (!frame.isConnected || !document.body.moveBefore) return

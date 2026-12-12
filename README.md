@@ -39,7 +39,9 @@ Try asking a Creature to “show a monthly budget with a slider for the number o
 
 Workbench also runs KT `show_app` documents in a sandbox. Applications can use `kt.state` to save values and `kt.send` to send an interaction to their Creature. HTML previews inside `<ui>` blocks have no agent connection. A browser that supports `moveBefore` keeps a running app alive during view changes. Other browsers reload the app with its saved state.
 
-Inline controls use the original turn, branch and block identifier to save changes through KT. If those identifiers are unavailable, the controls still work locally, but their changes may be lost on reload.
+When a tool is waiting for your input outside the visible conversation, select **Show** above the composer to jump to it. Reopening the page reconnects to tools that are still waiting in the running session.
+
+**Local only** marks changes to a reply that KT cannot uniquely identify by turn, branch and block. They survive a switch to Focus Chat but can be lost on reload. **Pending sync** means Workbench is waiting for the reply to finish or for the connection to return. If delivery of an action is uncertain, check the conversation before sending it again.
 
 Development and testing used Python 3.13.18 and Node.js 26.13.1 on Windows.
 

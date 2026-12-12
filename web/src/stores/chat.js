@@ -253,6 +253,26 @@ function applyConversation(view, result) {
   view.loaded = true
 }
 
+// KT 2.2.5 can carry the previous user turn through an automatic trigger.
+// Only trust an address that advances beyond the trigger's own turn. Treat
+// reuse like an unnumbered reply for the transcript and inline state, while
+// retaining the original events for Trajectory and the session log.
+function chatFrame(run, frame) {
+  const type = kindOf(frame)
+  const turn = turnKey(frame)
+  if (type === 'trigger_fired' || type === 'wire_inbound' || type === 'background_result') {
+    run.trigger = turn
+  } else if (type === 'user_input' || type === 'user_message') {
+    run.trigger = null
+  } else if (type === 'processing_start') {
+    run.reused = turn && turn === run.trigger ? turn : null
+    run.trigger = null
+  }
+  const reused = turn && turn === run.reused
+  if (type === 'processing_end' || type === 'idle' || isProcessingError(frame)) run.reused = null
+  return reused ? { ...frame, turn_index: null, branch_id: null } : frame
+}
+
 function transcriptBoundary(frame) {
   const type = frame.type === 'activity' ? frame.activity_type : frame.type
   return toolMessage(frame) || (['wire_inbound', 'activity:wire_inbound'].includes(type) ? inbound(frame) : null)
@@ -434,10 +454,12 @@ function assistantImageMessage(frame, known, rows, history = false) {
 
 export function historyMessages(items, known = []) {
   const rows = []
+  const run = {}
   // Text of a Creature whose events carry no turn number is read the way the live stream writes
   // it: one row per stretch of text that follows the same boundary, broken where a turn ends.
   let segment = null
-  for (const frame of items) {
+  for (const event of items) {
+    const frame = chatFrame(run, event)
     const key = frame._history_key || frame.event_id
     const at = time(frame.ts || frame.timestamp)
     const turn = turnKey(frame)
@@ -594,7 +616,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         messageQueue: { instance: null, revision: -1, applied: 0, messages: [], busy: new Set(), editing: null, retry: null },
         promoted: new Set(), jobs: [], jobsError: '', jobsRequest: 0, reveal: null,
         subagentRuns: new Map(), subagentViews: new Map(), selectedSubagent: null,
-        turnFrames: 0, streamConnection: null, liveCompletion: null, lastCompletion: null,
+        turnFrames: 0, streamConnection: null, liveCompletion: null, lastCompletion: null, chatRun: {},
         promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0,
         widgetHistory: createWidgetHistory(), waitingWidgets: new Map(),
       })
@@ -896,6 +918,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     const chat = forNode(creatureKey(creature.creature_id), current.graph_id)
     // Frame ids are numbered per connection, so the trajectory is told which connection this frame came from.
     onCreatureFrame(creatureKey(creature.creature_id), frame, socketGeneration)
+    frame = chatFrame(chat.chatRun, frame)
     const at = time(frame.ts || frame.timestamp)
     const turn = turnKey(frame)
     const kind = kindOf(frame)
@@ -1198,6 +1221,8 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
           for (const key of keys) forNode(key, current.graph_id).ui.flushPending()
           refreshQueues()
           for (const key of keys) void loadHistory(key, current)
+        } else {
+          for (const key of keys) states.get(nodeId(key, current.graph_id))?.ui.disconnected()
         }
       },
     )
@@ -1356,11 +1381,19 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     }
   }
 
+  // An edit immediately followed by a reload should not wait for the debounce.
+  function flushUi() {
+    for (const chat of states.values()) chat.ui?.flushPending()
+  }
+  globalThis.window?.addEventListener?.('pagehide', flushUi)
+
   return {
     forNode, forgetNode, send, changeMessageQueue, respondCommand, replyToPrompt, loadHistory, loadDetail, loadInventory, interrupt, connection, toasts, dismissToast,
     promote, stopJob, refreshJobs, revealRecord, revealMessage, setMode, takeReveal,
     subagentRuns, subagentView, loadSubagent, selectSubagent, sendToSubagent,
     close: () => {
+      globalThis.window?.removeEventListener?.('pagehide', flushUi)
+      flushUi()
       for (const chat of states.values()) chat.ui?.dispose()
       stopWatch()
       stopSockets()

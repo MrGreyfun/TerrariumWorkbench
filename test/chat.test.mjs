@@ -1480,6 +1480,66 @@ test('KT UI isolates inline state by Creature, turn and block during history rep
   assert.equal(await ui.say('  /clear  '), false)
 })
 
+test('automatic replies with reused KT turn IDs cannot overwrite a previous slider', async t => {
+  const turn = { turn_index: 1, branch_id: 1 }
+  const content = '<ui><state n={2}/><slider bind="n"/></ui>'
+  const events = [
+    { type: 'processing_start', ts: 1 }, { type: 'text_chunk', content, ts: 2 }, { type: 'processing_end', ts: 3 },
+    { type: 'trigger_fired', ts: 4 }, { type: 'processing_start', ts: 5 },
+    { type: 'text_chunk', content, ts: 6 }, { type: 'processing_end', ts: 7 },
+  ].map((item, index) => ({ ...turn, ...item, _history_key: 'e' + index }))
+  const { chat, receive, worker, socket } = noTurnChat(t, events)
+  for (const event of events) {
+    const live = event.type === 'trigger_fired' ? { ...event, type: 'activity', activity_type: event.type }
+      : event.type === 'text_chunk' ? { ...event, type: 'text' } : event
+    receive({ ...live, source: 'worker' })
+  }
+  const { messages, ui } = chat.forNode(worker)
+  assert.deepEqual(messages.map(row => row.turn), ['1:1', null])
+  receive({ type: 'inline_ui_state', source: 'worker', ui_turn: 1, ui_branch: 1, block: 'aa.0', state: { n: 7 } })
+  ui.setState(messages[1], 'aa.0', { n: 4 })
+  await chat.loadHistory(worker)
+  assert.equal(messages.length, 2)
+  assert.equal(ui.stateFor(messages[0], 'aa.0').n, 7)
+  assert.equal(ui.stateFor(messages[1], 'aa.0').n, 4)
+  assert.equal(ui.localOnly(messages[1], 'aa.0'), true)
+  assert.equal(socket.sent.length, 0)
+  assert.deepEqual(historyMessages(events).map(row => row.turn), ['1:1', null])
+  const advanced = events.map(item => item.ts >= 5 ? { ...item, turn_index: 2 } : item)
+  assert.deepEqual(historyMessages(advanced).map(row => row.turn), ['1:1', '2:1'])
+})
+
+test('reconnect retries edits, never actions, and does not save edits for a closed widget', t => {
+  const { chat, root, receive, socket } = fixtureChat(t)
+  socket.onopen()
+  receive({ type: 'widget', event_id: 'app', payload: { renderer: 'kt.app' } })
+  const { messages, ui } = chat.forNode(root)
+  const row = messages[0]
+  assert.equal(ui.send(row, 'pick', {}, 'app'), true)
+  assert.equal(ui.sending.get('app'), 1)
+  socket.onclose()
+  assert.match(ui.errors.get('app'), /could not be confirmed/)
+  ui.setState(row, null, { n: 3 })
+  ui.flushPending()
+  assert.equal(ui.unsynced.has('app'), true)
+  ui.setState(row, null, { n: 5 })
+  socket.onopen()
+  assert.equal(ui.unsynced.has('app'), false)
+  assert.equal(socket.sent.filter(frame => frame.type === 'widget_msg').length, 1)
+  assert.deepEqual(socket.sent.at(-1).state, { n: 5 })
+  ui.send(row, 'pick', {}, 'app')
+  receive({ type: 'widget_ack', event_id: 'app', kind: 'message', status: 'rate_limited' })
+  assert.equal(ui.sending.has('app'), false)
+  assert.match(ui.errors.get('app'), /Too many/)
+  ui.send(row, 'pick', {}, 'app')
+  receive({ type: 'widget_ack', event_id: 'app', kind: 'message', status: 'accepted' })
+  assert.equal(ui.errors.has('app'), false)
+  ui.setState(row, null, { n: 8 })
+  receive({ type: 'widget_close', event_id: 'app' })
+  ui.flushPending()
+  assert.equal(socket.sent.filter(frame => frame.type === 'widget_state').length, 1)
+})
+
 test('a finished turn snapshot releases inline edits if the socket missed processing_end', async t => {
   const { chat, socket, root, receive } = fixtureChat(t, url => url.includes('/turn-state')
     ? { processing: false, prompts: [] }
