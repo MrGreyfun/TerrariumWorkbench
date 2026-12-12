@@ -227,10 +227,11 @@ async function stopSession() {
         <p v-if="!state.projects.length && !state.loading" class="sidebar-empty">Add a folder to organize your sessions.</p>
       </div>
       <footer class="sidebar-footer">
-        <button ref="globalSettingsButton" type="button" class="sidebar-settings" aria-haspopup="dialog" @click="mode = 'global-settings'">
-          <UiIcon name="gear" /> Settings
+        <button ref="globalSettingsButton" type="button" class="icon-button sidebar-settings"
+          aria-label="Settings" title="Settings" aria-haspopup="dialog" @click="mode = 'global-settings'">
+          <UiIcon name="gear" />
         </button>
-        Powered by <a href="https://github.com/Kohaku-Lab/KohakuTerrarium" target="_blank" rel="noreferrer">KohakuTerrarium</a>
+        <span>Powered by <a href="https://github.com/Kohaku-Lab/KohakuTerrarium" target="_blank" rel="noreferrer">KohakuTerrarium</a></span>
       </footer>
     </aside>
 
