@@ -559,8 +559,18 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     }, 300))
   }
 
+  function nodeId(key, graphId) {
+    return key.startsWith('creature:') ? key : `${graphId}:${key}`
+  }
+
+  function forgetNode(key, graphId) {
+    clearTimeout(subagentTimers.get(key))
+    subagentTimers.delete(key)
+    states.delete(nodeId(key, graphId))
+  }
+
   function forNode(key, graphId = graph.value?.graph_id) {
-    const id = key.startsWith('creature:') ? key : `${graphId}:${key}`
+    const id = nodeId(key, graphId)
     if (!states.has(id)) {
       states.set(id, {
         key, graphId,
@@ -1298,7 +1308,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
   }
 
   return {
-    forNode, send, changeMessageQueue, respondCommand, replyToPrompt, loadHistory, loadDetail, loadInventory, interrupt, connection, toasts, dismissToast,
+    forNode, forgetNode, send, changeMessageQueue, respondCommand, replyToPrompt, loadHistory, loadDetail, loadInventory, interrupt, connection, toasts, dismissToast,
     promote, stopJob, refreshJobs, revealRecord, revealMessage, setMode, takeReveal,
     subagentRuns, subagentView, loadSubagent, selectSubagent, sendToSubagent,
     close: () => {

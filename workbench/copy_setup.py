@@ -1,11 +1,12 @@
 """Build an independent Terrarium from declarative session setup."""
 
 from contextlib import contextmanager
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from kohakuterrarium.api.deps import get_service, resolve_request_session_dir
@@ -17,6 +18,7 @@ from kohakuterrarium.core.agent.history.selection import (
 )
 from kohakuterrarium.core.agent.tools.native_tools import NATIVE_TOOL_OPTIONS_STATE_SUFFIX
 from kohakuterrarium.core.agent.tools.options import TOOL_OPTIONS_STATE_SUFFIX
+from kohakuterrarium.core.config.serde import pack_agent_config, unpack_agent_config
 from kohakuterrarium.session.store import SessionStore
 from kohakuterrarium.studio._runtime import as_engine
 from kohakuterrarium.studio.persistence.store import delete_session_files, resolve_session_path_in
@@ -25,8 +27,8 @@ from kohakuterrarium.studio.sessions import lifecycle
 from kohakuterrarium.studio.sessions.registry import register_session_meta
 from kohakuterrarium.terrarium.graph.manifest import capture_manifest, load_manifest
 
-from workbench.configuration import SETTINGS_KEY
-from workbench.sessions import graph_store, project_by_id, project_directory, set_graph_project
+from workbench.configuration import SETTINGS_KEY, creature_for, save_settings, settings_for
+from workbench.sessions import add_creature, graph_project, graph_store, project_by_id, project_directory, set_graph_project
 
 router = APIRouter()
 SETUP_STATE = (
@@ -42,6 +44,117 @@ class CopyRequest(BaseModel):
     name: str = ""
     directories: dict[str, str] = Field(default_factory=dict)
     apply_pending_roles: bool = False
+
+
+def setup_state(store, name):
+    # Only copy preferences. History and live state stay with the source Creature.
+    return {
+        suffix: deepcopy(store.state[f"{name}:{suffix}"])
+        for suffix in SETUP_STATE if store and f"{name}:{suffix}" in store.state
+    }
+
+
+def restore_setup_state(creature, store, state):
+    agent = creature.agent
+    name = agent.config.name
+    for suffix, value in state.items():
+        if suffix != MODEL_SELECTION_STATE_KEY:
+            store.state[f"{name}:{suffix}"] = value
+    # The resolved config already applied the selected model at construction.
+    model_key = f"{name}:{MODEL_SELECTION_STATE_KEY}"
+    if model_key in store.state:
+        del store.state[model_key]
+    restore_selections(agent, store)
+    if MODEL_SELECTION_STATE_KEY in state:
+        store.state[model_key] = state[MODEL_SELECTION_STATE_KEY]
+    agent.native_tool_options.apply()
+    agent.tool_options.apply()
+
+
+@dataclass
+class CreatureCopy:
+    name: str
+    project_id: str | None
+    pwd: str
+    config: dict
+    state: dict
+    settings: dict
+
+
+class PasteRequest(BaseModel):
+    token: str
+    project_id: str
+    graph_id: str | None = None
+
+
+@router.post("/sessions/{graph_id}/creatures/{creature_id}/copy")
+async def copy_creature(graph_id: str, creature_id: str, request: Request, service=Depends(get_service)):
+    creature = creature_for(service, graph_id, creature_id)
+    agent = creature.agent
+    project = graph_project(service, graph_id)
+    state = setup_state(graph_store(service, graph_id), agent.config.name)
+    config = pack_agent_config(agent.config)
+    selector = state.get(MODEL_SELECTION_STATE_KEY) or getattr(agent, "_llm_spec", None)
+    if isinstance(selector, str) and selector:
+        config["llm_profile"] = selector
+    settings = settings_for(service, creature)
+    settings.pop("root", None)
+    settings.pop("saved_path", None)
+    # Keep potentially sensitive configuration on the server, including after source deletion.
+    copies = request.app.state.creature_copies
+    token = uuid4().hex
+    copies[token] = CreatureCopy(
+        creature.name, project and project["id"], creature.build_pwd, deepcopy(config), state, deepcopy(settings),
+    )
+    if len(copies) > 32:
+        del copies[next(iter(copies))]
+    return {"token": token}
+
+
+def copy_name(service, graph_id, original):
+    taken = set()
+    if graph_id:
+        engine = as_engine(service)
+        for member in engine.get_graph(graph_id).creature_ids:
+            creature = engine.get_creature(member)
+            taken.update((creature.name, creature.agent.config.name))
+        # Deleted Creatures may still have a namespace in the saved conversation.
+        if store := graph_store(service, graph_id):
+            taken.update(store.load_meta().get("agents") or [])
+    base = f"{original}-copy"
+    name = base
+    index = 2
+    while name in taken:
+        name = f"{base}-{index}"
+        index += 1
+    return name
+
+
+@router.post("/paste-creature")
+async def paste_creature(
+    req: PasteRequest, request: Request, service=Depends(get_service), session_dir=Depends(resolve_request_session_dir),
+):
+    snapshot = request.app.state.creature_copies.get(req.token)
+    if snapshot is None:
+        raise HTTPException(410, "Copy the Creature again before pasting")
+    project = project_by_id(req.project_id, session_dir, service)
+    pwd = project_directory(project, snapshot.pwd if snapshot.project_id == req.project_id else "")
+
+    def restore(creature, store):
+        restore_setup_state(creature, store, deepcopy(snapshot.state))
+        if snapshot.settings:
+            save_settings(service, creature, deepcopy(snapshot.settings))
+
+    try:
+        config = unpack_agent_config(deepcopy(snapshot.config))
+        config.name = copy_name(service, req.graph_id, snapshot.name)
+        config.output_wiring = []
+        config.session_key = None
+        return await add_creature(
+            service, config, project=project, pwd=pwd, graph_id=req.graph_id, name=config.name, restore_setup=restore,
+        )
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+        raise HTTPException(400, str(error)) from error
 
 
 @contextmanager
@@ -86,13 +199,8 @@ def build_copy(service, req, session_dir, project):
             except HTTPException as error:
                 raise HTTPException(error.status_code, f"{node.name}: {error.detail}") from error
             config = node.unpack_config()
-            state = {}
-            if store:
-                for suffix in SETUP_STATE:
-                    key = f"{config.name}:{suffix}"
-                    if key in store.state:
-                        state[key] = store.state[key]
-            if selector := state.get(f"{config.name}:{MODEL_SELECTION_STATE_KEY}"):
+            state = setup_state(store, config.name)
+            if selector := state.get(MODEL_SELECTION_STATE_KEY):
                 config.llm_profile = selector
             output = []
             for edge in config.output_wiring:
@@ -171,18 +279,7 @@ async def launch_copy(service, manifest, ids, members, name, project, *, apply_p
             creature.creature_id: saved for creature, (_, _, _, saved, _, _) in zip(created, members) if saved
         }
         for creature, (_, _, state, _, _, _) in zip(created, members):
-            model_key = f"{creature.agent.config.name}:{MODEL_SELECTION_STATE_KEY}"
-            for key, value in state.items():
-                if key != model_key:
-                    store.state[key] = value
-            # The resolved config already applied the selected model at construction.
-            if model_key in store.state:
-                del store.state[model_key]
-            restore_selections(creature.agent, store)
-            if model_key in state:
-                store.state[model_key] = state[model_key]
-            creature.agent.native_tool_options.apply()
-            creature.agent.tool_options.apply()
+            restore_setup_state(creature, store, state)
         lifecycle.persist_session_name(service, graph_id, name)
         await engine.checkpoint_graph(graph_id)
         for creature in created:

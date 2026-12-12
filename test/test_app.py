@@ -732,6 +732,61 @@ class AppTest(unittest.TestCase):
             self.assertNotIn("fixture text from read", str(results[1]["output"]))
             self.assertTrue(results[1].get("error") or results[1].get("exit_code"))
 
+    def test_canvas_copy_paste_and_delete(self):
+        with self.client() as (client, scratch):
+            from kohakuterrarium.testing.llm import ScriptedLLM
+
+            def provider(config, selector=None):
+                return ScriptedLLM(["Hello."] * 4)
+
+            folder = scratch / "team"
+            (folder / "docs").mkdir(parents=True)
+            (folder / "agent.yaml").write_text("name: writer\nsystem_prompt: Draft.\n", encoding="utf-8")
+            project_id = client.post("/api/projects", json={"path": str(folder)}).json()["id"]
+            with patch("kohakuterrarium.bootstrap.llm.create_llm_provider", provider), patch(
+                "kohakuterrarium.bootstrap.agent_init.create_llm_provider", provider,
+            ):
+                started = client.post("/api/workbench/sessions", json={
+                    "project_id": project_id, "path": "agent.yaml", "pwd": "docs", "root": True,
+                }).json()
+                graph = started["session_id"]
+                source = started["creature_id"]
+                path = f"/api/workbench/sessions/{graph}/creatures"
+                client.put(f"{path}/{source}/settings", json={"prompt": "Revision.", "root": True}).raise_for_status()
+                copied = client.post(f"{path}/{source}/copy")
+                self.assertEqual(set(copied.json()), {"token"})
+                body = {"project_id": project_id, "graph_id": graph, **copied.json()}
+                client.put(f"{path}/{source}/settings", json={"prompt": "Later.", "root": True}).raise_for_status()
+                paste = "/api/workbench/paste-creature"
+                self.assertEqual(client.post(paste, json={**body, "token": "expired"}).status_code, 410)
+                for name in ("writer-copy", "writer-copy-2"):
+                    result = client.post(paste, json=body)
+                    self.assertEqual(result.status_code, 200, result.text)
+                    self.assertEqual(result.json()["session_id"], graph)
+                    target = result.json()["creature_id"]
+                    settings = client.get(f"{path}/{target}/settings").json()
+                    self.assertEqual(settings["prompt"], "Revision.")
+                    self.assertEqual(settings["pwd"], str(folder / "docs"))
+                    self.assertFalse(settings["root"] or settings["pending_root"])
+                    nodes = client.get("/api/runtime/graph").json()["graphs"][0]["creatures"]
+                    node = next(row for row in nodes if row["creature_id"] == target)
+                    self.assertEqual(node["name"], name)
+                    self.assertFalse(node["listen_channels"] or node["send_channels"])
+
+                client.delete(f"/api/sessions/topology/{graph}/channels/report_to_root").raise_for_status()
+                graphs = client.get("/api/runtime/graph").json()["graphs"]
+                current = next(g for g in graphs if any(c["creature_id"] == source for c in g["creatures"]))
+                self.assertFalse(current["channels"])
+                client.delete(f"/api/sessions/active/{current['graph_id']}/creatures/{source}").raise_for_status()
+                other = scratch / "other"
+                other.mkdir()
+                other_id = client.post("/api/projects", json={"path": str(other)}).json()["id"]
+                new = client.post(paste, json={"project_id": other_id, **copied.json()}).json()
+                new_path = f"/api/workbench/sessions/{new['session_id']}/creatures/{new['creature_id']}"
+                settings = client.get(new_path + "/settings").json()
+                self.assertEqual(settings["prompt"], "Revision.")
+                self.assertEqual(settings["pwd"], str(other))
+
     def test_copy_live_and_stopped_setup_without_conversation(self):
         with self.client() as (client, scratch):
             from kohakuterrarium.testing.llm import ScriptedLLM

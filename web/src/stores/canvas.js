@@ -44,6 +44,18 @@ export function followGraph(graphs, current, creature) {
     (graphs.some(graph => graph.graph_id === current) ? current : null)
 }
 
+export function canvasShortcut(event, kind, canPaste) {
+  if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return null
+  const key = event.key.toLowerCase()
+  if (event.ctrlKey || event.metaKey) {
+    if (key === 'c' && kind === 'creature') return 'copy'
+    if (key === 'v' && canPaste) return 'paste'
+  } else if (key === 'delete' && (kind === 'creature' || kind === 'channel')) {
+    return 'delete'
+  }
+  return null
+}
+
 const channelPalette = [
   '#357966', '#3d70aa', '#97603e', '#8862a2', '#9f4f6a', '#738039',
   '#387e91', '#a46b20', '#6759a8', '#976067', '#356a59', '#566d8b',

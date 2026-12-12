@@ -14,7 +14,7 @@ const props = defineProps({
   graph: Object, chat: Object, trajectory: Object, layoutId: String, selectedCreature: String, focused: String,
   activity: String, refresh: Function, settings: Function,
 })
-const emit = defineEmits(['select', 'focus', 'add', 'error'])
+const emit = defineEmits(['select', 'focus', 'add', 'context', 'error'])
 const storageKey = `terrarium-workbench.canvas.${props.layoutId}`
 let saved
 try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null') } catch { saved = null }
@@ -59,6 +59,11 @@ const entries = computed(() => [
   ...props.graph.creatures.map(info => ({ id: creatureKey(info.creature_id), name: info.name, kind: 'creature', info })),
   ...props.graph.channels.map(info => ({ id: channelKey(info.name), name: info.name, kind: 'channel', info })),
 ])
+const selectedNode = computed(() => {
+  if (selectedEdge.value) return null
+  const key = selection.value ? channelKey(selection.value) : creatureKey(props.selectedCreature)
+  return entries.value.find(entry => entry.id === key)
+})
 const compactHeight = 92
 const layoutNodes = computed(() => entries.value.map(({ id, kind }) => {
   const size = sizes.value[id] || defaultNodeSize(kind)
@@ -180,6 +185,8 @@ async function arrange() {
 }
 
 function openCanvas() {
+  // The first Creature on a draft can receive its explicit drop position before pane-ready.
+  if (editRevision) return
   if (saved?.viewport) return setViewport(saved.viewport)
   if (Object.keys(positions.value).length) return fitCanvas()
   return arrange()
@@ -203,6 +210,16 @@ function deselect() {
   emit('select', null)
 }
 
+function forgetNode(id) {
+  deselect()
+  hovered.value = null
+  editRevision++
+  delete positions.value[id]
+  delete compact.value[id]
+  delete sizes.value[id]
+  persist()
+}
+
 function nodeClick({ node }) {
   selectedEdge.value = null
   selection.value = node.data.kind === 'channel' ? node.data.name : null
@@ -210,6 +227,7 @@ function nodeClick({ node }) {
 }
 
 function edgeClick({ edge }) {
+  emit('select', null)
   selectedEdge.value = edge.id
   selection.value = edge.data.channel || null
 }
@@ -261,7 +279,13 @@ async function disconnect() {
   selectedEdge.value = null
 }
 
-defineExpose({ savePosition })
+function contextMenu(event, node) {
+  if (node) nodeClick({ node })
+  else deselect()
+  emit('context', event, node && entries.value.find(entry => entry.id === node.id))
+}
+
+defineExpose({ savePosition, deselect, forgetNode, selectedNode, screenToFlowCoordinate })
 </script>
 
 <template>
@@ -269,12 +293,13 @@ defineExpose({ savePosition })
     <VueFlow
       :id="flowId" :nodes="nodes" :edges="edges"
       :default-viewport="saved?.viewport || { x: 0, y: 0, zoom: 1 }"
-      :connection-line-type="ConnectionLineType.Bezier" :connection-line-style="{ stroke: '#506f8e', strokeWidth: 2.4 }"
+      :connection-line-type="ConnectionLineType.Bezier" :connection-line-style="{ stroke: 'var(--accent)', strokeWidth: 2.4 }"
       :is-valid-connection="connection => Boolean(connectionType(connection))" :connect-on-click="false"
       :pan-on-drag="[0, 1, 2]" pan-activation-key-code="Space" :delete-key-code="null"
       :min-zoom=".25" :max-zoom="1.8" :zoom-on-double-click="false"
       @pane-click="deselect" @node-click="nodeClick" @edge-click="edgeClick"
-      @pane-ready="openCanvas" @node-drag-start="editRevision++"
+      @pane-context-menu="contextMenu($event)" @node-context-menu="({ event, node }) => contextMenu(event, node)"
+      @pane-ready="openCanvas" @node-drag-start="editRevision++; nodeClick($event)"
       @node-drag-stop="({ node }) => savePosition(node.id, node.position)"
       @viewport-change-end="persist"
       @connect-start="({ handleId }) => dragging = handleId"

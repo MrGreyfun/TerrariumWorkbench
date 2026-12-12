@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { request } from './api/kt.js'
+import CanvasActions from './components/CanvasActions.vue'
 import ChannelDialog from './components/ChannelDialog.vue'
 import GlobalSettingsDialog from './components/GlobalSettingsDialog.vue'
 import GraphCanvas from './components/GraphCanvas.vue'
@@ -26,6 +27,7 @@ const actionError = ref('')
 const focus = ref(null)
 const activity = ref(null)
 const canvas = ref()
+const canvasActions = ref()
 const addPosition = ref(null)
 const settingsTarget = ref(null)
 const settingsCreature = computed(() => graph.value?.creatures.find(item => item.creature_id === settingsTarget.value))
@@ -137,6 +139,24 @@ async function restartWithSettings() {
   }
 }
 
+const collapsedKey = 'terrarium-workbench.collapsed-projects'
+const collapsed = ref(new Set())
+try { collapsed.value = new Set(JSON.parse(localStorage.getItem(collapsedKey) || '[]')) } catch { /* Ignore invalid preferences. */ }
+const projectGroups = computed(() => {
+  const groups = state.projects.map(item => ({
+    ...item, sessions: state.sessions.filter(row => row.project?.id === item.id),
+  }))
+  const unassigned = state.sessions.filter(row => !row.project)
+  if (unassigned.length) groups.push({ id: null, name: 'Unassigned', sessions: unassigned })
+  return groups
+})
+
+function toggleProject(id) {
+  if (collapsed.value.has(id)) collapsed.value.delete(id)
+  else collapsed.value.add(id)
+  try { localStorage.setItem(collapsedKey, JSON.stringify([...collapsed.value])) } catch { /* Keep in memory. */ }
+}
+
 function chooseProject(id) {
   state.projectId = id
   state.graphId = null
@@ -148,15 +168,24 @@ function startDraft(id) {
   mode.value = null
 }
 
-async function started(result) {
-  const point = addPosition.value
+async function started(result, point = mode.value === 'add' ? addPosition.value : null) {
+  const isNew = state.graphId !== result.session_id
   mode.value = null
+  addPosition.value = null
   await workspace.openGraph(result.session_id)
+  if (isNew && collapsed.value.has(state.projectId)) toggleProject(state.projectId)
   if (point && result.creature_id) {
+    state.selectedCreature = result.creature_id
     await nextTick()
     canvas.value?.savePosition(`creature:${result.creature_id}`, point)
   }
-  addPosition.value = null
+}
+
+async function removed({ graphId, lastCreature, projectId, nodeId }) {
+  if (state.graphId === graphId) canvas.value?.forgetNode(nodeId)
+  await workspace.refresh()
+  chat.forgetNode(nodeId, graphId)
+  if (lastCreature && !state.graphId && state.projectId === projectId) workspace.blank(projectId)
 }
 
 function openSession(row) {
@@ -204,25 +233,23 @@ async function stopSession() {
         <button class="icon-button" aria-label="Add project" title="Add project" @click="mode = 'project'">+</button>
       </div>
       <div class="project-list">
-        <section v-for="item in state.projects" :key="item.id" class="project-group">
-          <button class="project-row" :class="{ active: project?.id === item.id }" :title="item.path" @click="chooseProject(item.id)">
-            <span aria-hidden="true">▱</span>{{ item.name }}
-          </button>
+        <section v-for="item in projectGroups" :key="item.id ?? 'unassigned'" class="project-group">
+          <div class="project-heading" :class="{ active: project?.id === item.id && (!graph || collapsed.has(item.id)) }">
+            <button class="icon-button project-fold" :aria-expanded="!collapsed.has(item.id)"
+              :aria-label="`${collapsed.has(item.id) ? 'Expand' : 'Collapse'} ${item.name}`"
+              @click="toggleProject(item.id)"><UiIcon name="chevron" /></button>
+            <button class="project-row" :title="item.path" @click="item.id ? chooseProject(item.id) : toggleProject(null)">
+              {{ item.name }}
+            </button>
+          </div>
           <button
-            v-for="row in state.sessions.filter(entry => entry.project?.id === item.id)"
+            v-for="row in item.sessions" v-show="!collapsed.has(item.id)"
             :key="row.id" class="session-row" :class="{ active: state.graphId && row.runtime_id === state.graphId }"
             :disabled="busy === row.id" @click="openSession(row)"
           >
             <i :class="{ live: row.is_live }"></i>{{ row.config_name }}
             <small v-if="!row.is_live">Resume</small>
           </button>
-        </section>
-        <section v-if="state.sessions.some(row => !row.project)" class="project-group">
-          <div class="project-row">Unassigned</div>
-          <button
-            v-for="row in state.sessions.filter(entry => !entry.project)"
-            :key="row.id" class="session-row" @click="openSession(row)"
-          >{{ row.config_name }}<small v-if="!row.is_live">Resume</small></button>
         </section>
         <p v-if="!state.projects.length && !state.loading" class="sidebar-empty">Add a folder to organize your sessions.</p>
       </div>
@@ -271,7 +298,11 @@ async function stopSession() {
         {{ actionError || state.error }}
         <button v-if="state.error" @click="workspace.refresh">Retry</button>
       </div>
-      <section class="workspace-body" @dblclick.self="state.draft && addCreature()">
+      <section class="workspace-body" @dblclick.self="state.draft && addCreature()"
+        @pointermove="canvasActions.track($event)" @contextmenu="state.draft && canvasActions.open($event)">
+        <CanvasActions ref="canvasActions" :canvas="canvas" :graph="graph" :project-id="state.projectId"
+          :enabled="Boolean(!state.loading && (graph || state.draft) && !focus && !mode && !busy)"
+          @add="addCreature" @pasted="started" @removed="removed" @error="actionError = $event" />
         <div v-if="state.loading" class="empty-state" role="status">Connecting to KohakuTerrarium…</div>
         <template v-else-if="graph">
           <GraphCanvas
@@ -279,7 +310,7 @@ async function stopSession() {
             :layout-id="session?.conversation_id || graph.graph_id" :chat="chat" :focused="focus"
             :selected-creature="state.selectedCreature" :activity="activity" :refresh="workspace.refresh" :settings="configure"
             @select="state.selectedCreature = $event" @focus="focus = $event; state.selectedCreature = $event.startsWith('creature:') ? $event.slice(9) : null"
-            @add="addCreature" @error="actionError = $event"
+            @add="addCreature" @context="(event, node) => canvasActions.open(event, node)" @error="actionError = $event"
           />
           <section v-if="focusedNode" class="focused-panel" :class="{ 'focused-channel': focusedChannel }">
             <TrajectoryView

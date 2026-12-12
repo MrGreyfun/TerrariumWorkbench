@@ -29,6 +29,10 @@ python -m workbench
 
 Open [http://127.0.0.1:8010](http://127.0.0.1:8010). Use **Settings** in the lower-left corner to configure a Provider and choose a default model, then add a project folder and start a session. Workbench shares these settings with KT.
 
+Right-click empty canvas space to add or paste a Creature. Select a Creature and press **Ctrl+C**, then move the pointer and press **Ctrl+V** to paste in the same session or another one. The copy keeps the setup and starts with a fresh conversation, no connections and no Root privileges. Pasting into another project uses that project's root directory.
+
+Right-click a Creature or Channel to delete it, or select it and press **Delete**. You can also collapse a project's session list with the arrow beside its name.
+
 Development and testing used Python 3.13.18 and Node.js 26.13.1 on Windows.
 
 ## Contributing

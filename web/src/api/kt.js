@@ -27,6 +27,25 @@ export async function requestResponse(url, { method = 'GET', body, signal, heade
   return response
 }
 
+export function copyCreature(graphId, creatureId) {
+  const base = `/api/workbench/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(creatureId)}`
+  return request(`${base}/copy`, { method: 'POST' })
+}
+
+export function pasteCreature(token, graphId, projectId) {
+  return request('/api/workbench/paste-creature', {
+    method: 'POST', body: { token, graph_id: graphId, project_id: projectId },
+  })
+}
+
+export function deleteCanvasNode(graphId, node) {
+  const graph = encodeURIComponent(graphId)
+  const path = node.kind === 'channel'
+    ? `topology/${graph}/channels/${encodeURIComponent(node.name)}`
+    : `active/${graph}/creatures/${encodeURIComponent(node.info.creature_id)}`
+  return request(`/api/sessions/${path}`, { method: 'DELETE' })
+}
+
 export function requestMessageQueue(graphId, creatureId, { id, steer, ...options } = {}) {
   const base = `/api/workbench/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(creatureId)}/message-queue`
   const entry = id === undefined ? '' : `/${encodeURIComponent(id)}`

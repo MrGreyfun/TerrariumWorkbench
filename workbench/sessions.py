@@ -166,7 +166,9 @@ def preview(
     return {"kind": kind, "name": config.name, "pwd": pwd, "members": members, "channels": channels}
 
 
-async def add_creature(service, config, *, project, pwd, graph_id=None, root=False, name=None, model=None):
+async def add_creature(
+    service, config, *, project, pwd, graph_id=None, root=False, name=None, model=None, restore_setup=None,
+):
     engine = as_engine(service)
     if graph_id:
         engine.get_graph(graph_id)
@@ -191,7 +193,11 @@ async def add_creature(service, config, *, project, pwd, graph_id=None, root=Fal
         set_graph_project(service, graph_id, project)
         if root:
             await engine.assign_root(creature.creature_id)
-        await initialize_modules(service, creature.creature_id, load_defaults())
+        if restore_setup is None:
+            await initialize_modules(service, creature.creature_id, load_defaults())
+        else:
+            restore_setup(creature, graph_store(service, graph_id))
+            await engine.checkpoint_graph(graph_id)
         await engine.start(creature.creature_id)
         lifecycle._live.track(engine)
         lifecycle._summary.track(engine)

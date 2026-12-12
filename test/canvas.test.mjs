@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assignChannelColors, connectionType, defaultNodeSize, followGraph, gridPositions, portPairs, resizeNode } from '../web/src/stores/canvas.js'
-import { channelMessage, historyMessages, mergeMessage } from '../web/src/stores/chat.js'
+import { assignChannelColors, canvasShortcut, connectionType, defaultNodeSize, followGraph, gridPositions, portPairs, resizeNode } from '../web/src/stores/canvas.js'
+import { channelMessage, createChat, historyMessages, mergeMessage } from '../web/src/stores/chat.js'
 
 const graph = {
   graph_id: 'graph',
@@ -12,6 +12,19 @@ const graph = {
   ],
   output_edges: [{ edge_id: 'handoff', from: 'a', to_creature_id: 'b' }],
 }
+
+test('canvas shortcuts only apply to supported selections and plain key combinations', () => {
+  assert.equal(canvasShortcut({ key: 'Delete' }, 'creature'), 'delete')
+  assert.equal(canvasShortcut({ key: 'Delete' }, 'channel'), 'delete')
+  assert.equal(canvasShortcut({ key: 'Delete' }), null)
+  assert.equal(canvasShortcut({ key: 'c', ctrlKey: true }, 'creature'), 'copy')
+  assert.equal(canvasShortcut({ key: 'c', ctrlKey: true }, 'channel'), null)
+  assert.equal(canvasShortcut({ key: 'v', ctrlKey: true }, null, false), null)
+  assert.equal(canvasShortcut({ key: 'V', ctrlKey: true }, null, true), 'paste')
+  for (const flag of ['defaultPrevented', 'isComposing', 'repeat', 'altKey', 'shiftKey', 'ctrlKey']) {
+    assert.equal(canvasShortcut({ key: 'Delete', [flag]: true }, 'creature'), null)
+  }
+})
 
 test('each persisted cable can be replayed on the same port pair', () => {
   const edges = portPairs(graph)
@@ -68,6 +81,19 @@ test('the fallback grid restores the original row spacing for partially saved le
   ])
   assert.equal(positions.second.x - positions.first.x, 500 + 56)
   assert.equal(positions.fourth.y - positions.first.y, 800 + 56)
+})
+
+test('recreating a deleted Channel starts without its old draft and leaves other sessions alone', () => {
+  const chat = createChat({ value: null })
+  try {
+    chat.forNode('channel:review', 'one').draft = 'old draft'
+    chat.forNode('channel:review', 'two').draft = 'keep this'
+    chat.forgetNode('channel:review', 'one')
+    assert.equal(chat.forNode('channel:review', 'one').draft, '')
+    assert.equal(chat.forNode('channel:review', 'two').draft, 'keep this')
+  } finally {
+    chat.close()
+  }
 })
 
 test('a broadcast shared by live and history appears once', () => {

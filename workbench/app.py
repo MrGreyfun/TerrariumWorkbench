@@ -32,6 +32,7 @@ def create_app(*, serve_frontend=True):
         # KT decodes Python subprocess output as UTF-8, even on legacy Windows code pages.
         os.environ["PYTHONIOENCODING"] = "utf-8"
     app = create_kt_app()
+    app.state.creature_copies = {}
     message_queue.install_lifespan(app)
     app.include_router(router)
     app.include_router(sessions.router, prefix="/api/workbench")
