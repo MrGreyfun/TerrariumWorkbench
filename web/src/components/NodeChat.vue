@@ -55,6 +55,12 @@ const OLDER_PAGES = 25
 const transcript = computed(() => transcriptEntries(props.chat.messages.filter(row => !isToastOnly(row))))
 const groupExpanded = calls => toolGroupExpanded(calls, !preferences.collapseTools)
 const pendingPrompt = computed(() => props.chat.messages.find(isWaitingPrompt))
+const visibleWaits = ref(new Set())
+const hiddenWaits = computed(() => [...(props.chat.waitingWidgets || [])].filter(([id]) => !visibleWaits.value.has(id)))
+function setWaitVisible(id, visible) {
+  if (visible) visibleWaits.value.add(id)
+  else visibleWaits.value.delete(id)
+}
 const slash = computed(() => !props.channel && !props.readOnly && !props.chat.attachments.length && /^\/[\w-]*$/.test(props.chat.draft))
 const hasInput = computed(() => Boolean(props.chat.draft.trim() || props.chat.attachments.length))
 const submitting = computed(() => sending.value || props.chat.submitting)
@@ -369,7 +375,8 @@ function onKey(event) {
             <template v-else>{{ row.own ? 'You' : row.by || name }}<span v-if="row.kind && row.role !== 'context'"> · {{ row.kind }}</span></template>
           </strong>
           <PromptCard v-if="row.role === 'prompt'" :prompt="row" />
-          <WidgetBlock v-else-if="row.role === 'widget' && visible && chat.ui" :row="row" :chat="chat" @resize="followReply" />
+          <WidgetBlock v-else-if="row.role === 'widget' && visible && chat.ui" :row="row" :chat="chat" @resize="followReply"
+            @wait-visible="setWaitVisible(row.eventId, $event)" />
           <AssistantMessage v-else-if="row.role === 'assistant' && chat.ui && row.content?.includes('<')" :row="row" :chat="chat" :visible="visible" @resize="followReply" @preview="openImage" />
           <MarkdownText v-else-if="row.content && ['assistant', 'channel', 'inbound'].includes(row.role)" :content="row.content" :preview-images="row.role === 'assistant'" @preview="openImage" />
           <div v-else-if="row.content" class="message-text">{{ row.content }}</div>
@@ -391,6 +398,13 @@ function onKey(event) {
           <button v-if="row.detail" class="older" @click="detail(row)">Show full message</button>
         </article>
       </template>
+    </div>
+    <div v-if="visible && hiddenWaits.length" class="waiting-widgets">
+      <button v-for="[id, title] in hiddenWaits" :key="id" type="button" @click="locate({ id: 'widget:' + id })">
+        <UiIcon name="layers" />
+        <span>Input needed · {{ title }}</span>
+        <strong>Show</strong>
+      </button>
     </div>
     <MessageQueue
       v-if="queueAction && chat.messageQueue.messages.length"

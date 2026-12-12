@@ -18,7 +18,6 @@ export function mergeWidget(row, incoming) {
     row.specAt = incoming.specAt
     if (incoming.role === 'widget') {
       row.title = incoming.title
-      row.awaiting = incoming.awaiting
     }
   }
   if (incoming.role === 'widget') {
@@ -46,7 +45,10 @@ function applyRichWidget(messages, row, frame, eventId, at) {
       title: payload.title || '', spec: payload.spec || {}, surface: frame.surface || 'chat',
       at, specAt: at, state: payload.state || {}, stateAt: at, closed: false, awaiting: Boolean(payload.awaiting),
     }
-    if (row) return mergeWidget(row, incoming)
+    if (row) {
+      if (typeof payload.awaiting === 'boolean') row.awaiting = payload.awaiting
+      return mergeWidget(row, incoming)
+    }
     messages.push(incoming)
     return messages.at(-1)
   }
@@ -59,10 +61,10 @@ function applyRichWidget(messages, row, frame, eventId, at) {
     row.state = frame.type === 'widget_state' ? payload.state : { ...row.state, ...payload.state }
     row.stateAt = at
   }
-  if ((frame.type === 'widget_update' || frame.update_target) && at >= row.specAt) {
+  if (!row.closed && typeof payload.awaiting === 'boolean') row.awaiting = payload.awaiting
+  if ((payload.spec || payload.title != null) && at >= row.specAt) {
     row.spec = payload.spec ?? row.spec
     row.title = payload.title ?? row.title
-    if (!row.closed) row.awaiting = payload.awaiting ?? row.awaiting
     row.specAt = at
   }
   return row

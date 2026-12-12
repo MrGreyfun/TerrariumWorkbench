@@ -1096,6 +1096,87 @@ test('routes approval and multi-selection to their Creature and renders the winn
   assert.equal(chat.forNode(worker).messages[0].state, 'sending')
 })
 
+test('recovers a waiting app across older pages without pulling unrelated rows into the current view', async t => {
+  let waiting = [{ event_id: 'planner', title: 'Planner' }]
+  const requested = []
+  const { chat, root, receive } = fixtureChat(t, url => {
+    if (url.includes('/turn-state')) return { processing: false, prompts: [], awaiting_widgets: waiting }
+    if (!url.includes('/history')) return []
+    const before = new URL(url, 'http://localhost').searchParams.get('before')
+    requested.push(before)
+    const events = before === 'open' ? [
+      { type: 'widget', widget_id: 'planner', renderer: 'kt.app', ts: 1, title: 'Planner', spec: { html: 'old' } },
+      { type: 'widget_state', widget_id: 'planner', ts: 2, state: { n: 1 } },
+    ] : before === 'patch' ? [
+      { type: 'text_chunk', turn_index: 1, content: 'an earlier line', ts: 3 },
+      { type: 'widget', widget_id: 'other', renderer: 'kt.app', ts: 4, spec: { html: 'other' } },
+      { type: 'widget_update', widget_id: 'planner', ts: 5, patch: { spec: { html: 'new' } } },
+    ] : [
+      { type: 'widget_state', widget_id: 'planner', ts: 6, state: { n: 9 } },
+      ...Array.from({ length: 21 }, (_, i) => ({ type: 'text_chunk', turn_index: i + 10, content: 'recent', ts: 10 + i })),
+    ]
+    return { events, history_page: {
+      stream: 'events', history_id: 'log', has_older: before !== 'open', before: before ? 'open' : 'patch',
+    } }
+  })
+  await chat.loadHistory(root)
+  const state = chat.forNode(root)
+  assert.deepEqual(requested, [null, 'patch', 'open'])
+  assert.equal(state.history.before, 'patch')
+  assert.equal(state.messages.length, 22)
+  const first = state.messages[0]
+  assert.equal(first.eventId, 'planner')
+  assert.equal(first.spec.html, 'new')
+  assert.deepEqual(first.state, { n: 9 })
+  assert.equal(first.awaiting, true)
+  receive({ type: 'widget_state', event_id: 'planner', ts: 40, state: { n: 11 } })
+  await chat.loadHistory(root, undefined, true)
+  await chat.loadHistory(root, undefined, true)
+  assert.equal(state.messages.filter(row => row.eventId === 'planner').length, 1)
+  assert.equal(state.messages[0], first)
+  assert.equal(first.state.n, 11)
+  assert.equal(first.awaiting, true)
+  assert.ok(state.messages.some(row => row.content === 'an earlier line'))
+  waiting = []
+  await chat.loadHistory(root)
+  assert.equal(first.awaiting, false)
+  assert.equal(first.closed, false)
+})
+
+test('live waits, patches and closure win over an in-flight snapshot, including before an open arrives', async t => {
+  let resolveSnapshot
+  const { chat, root, receive } = fixtureChat(t, url => {
+    if (url.includes('/turn-state')) return new Promise(resolve => { resolveSnapshot = resolve })
+    if (url.endsWith('/jobs')) return []
+    return { events: [], history_page: { stream: 'events', history_id: 'fixture' } }
+  })
+  const loading = chat.loadHistory(root)
+  while (!resolveSnapshot) await new Promise(resolve => setTimeout(resolve, 0))
+  receive({ type: 'widget_state', event_id: 'w', state: { n: 4 }, ts: 2 })
+  receive({ type: 'widget', update_target: 'w', payload: { awaiting: true }, ts: 3 })
+  receive({ type: 'widget', event_id: 'w', payload: { renderer: 'kt.ui', spec: { title: 'Hello' } }, ts: 1 })
+  receive({ type: 'widget', event_id: 'closed', payload: { renderer: 'kt.app', awaiting: true }, ts: 1 })
+  receive({ type: 'widget_close', event_id: 'closed', ts: 4 })
+  resolveSnapshot({ processing: false, prompts: [], awaiting_widgets: [{ event_id: 'closed' }] })
+  await loading
+  const state = chat.forNode(root)
+  assert.deepEqual([...state.waitingWidgets.keys()], ['w'])
+  assert.equal(state.messages[0].awaiting, true)
+  assert.deepEqual(state.messages[0].state, { n: 4 })
+  assert.equal(state.messages[1].closed, true)
+  receive({ type: 'widget', update_target: 'w', payload: { awaiting: false }, ts: 5 })
+  assert.equal(state.waitingWidgets.size, 0)
+})
+
+test('a live widget keeps its wait if an older Workbench adapter has no wait snapshots', async t => {
+  const { chat, root, receive } = fixtureChat(t)
+  receive({ type: 'widget', event_id: 'w', payload: { renderer: 'kt.app', title: 'Plan' } })
+  receive({ type: 'widget', update_target: 'w', payload: { awaiting: true } })
+  await chat.loadHistory(root)
+  assert.equal(chat.forNode(root).waitingWidgets.get('w'), 'Plan')
+  assert.equal(chat.forNode(root).messages[0].awaiting, true)
+})
+
 test('joins widget opens, patches and closes across history pages', async t => {
   const { chat, root } = fixtureChat(t, url => {
     if (url.includes('/turn-state')) return { processing: false, prompts: [] }

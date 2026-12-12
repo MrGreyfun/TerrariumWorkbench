@@ -45,6 +45,16 @@ export async function requestAppDocument(url, sha256, signal) {
   return html
 }
 
+export function requestChatHistory(graphId, target, cursor) {
+  const query = new URLSearchParams({ limit: '200' })
+  if (cursor?.before) {
+    query.set('before', cursor.before)
+    query.set('history_id', cursor.history_id)
+    query.set('stream', cursor.stream)
+  }
+  return request(`/api/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(target)}/history?${query}`)
+}
+
 export function copyCreature(graphId, creatureId) {
   const base = `/api/workbench/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(creatureId)}`
   return request(`${base}/copy`, { method: 'POST' })

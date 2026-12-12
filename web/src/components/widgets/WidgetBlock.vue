@@ -9,7 +9,7 @@ import './chatUi.css'
 
 const UiTree = defineAsyncComponent(() => import('../../ktui/UiTree.vue'))
 const props = defineProps({ chat: Object, row: Object, part: Object })
-const emit = defineEmits(['resize'])
+const emit = defineEmits(['resize', 'wait-visible'])
 const panel = ref()
 const expandButton = ref()
 const expanded = ref(false)
@@ -73,6 +73,20 @@ function escape(event) {
   event.stopPropagation()
   toggleExpanded()
 }
+
+// Only offer a shortcut above the composer while the requested control is
+// outside this chat's scroll window. Do not move the reader automatically.
+watch([panel, () => props.row.awaiting], ([element, waiting], _, onCleanup) => {
+  if (!element || !waiting) return
+  const observer = new IntersectionObserver(([entry]) => emit('wait-visible', entry.isIntersecting), {
+    root: element.closest('.chat-log'),
+  })
+  observer.observe(element)
+  onCleanup(() => {
+    observer.disconnect()
+    emit('wait-visible', false)
+  })
+}, { flush: 'post' })
 
 let observer
 onMounted(() => {

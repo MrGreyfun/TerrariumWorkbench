@@ -647,7 +647,9 @@ class AppTest(unittest.TestCase):
                 from kohakuterrarium.modules.output.event import OutputEvent
 
                 widgets = deps._service._engine.get_creature(creature_id).agent.output_router.widgets
-                self.assertEqual(client.get(path + "/turn-state").json(), {"processing": False, "prompts": []})
+                self.assertEqual(client.get(path + "/turn-state").json(), {
+                    "processing": False, "prompts": [], "awaiting_widgets": [],
+                })
                 self.assertEqual(client.get(f"/api/workbench/sessions/{session_id}/creatures/ghost/turn-state").status_code, 404)
 
                 widgets._legacy_widget(OutputEvent(
@@ -664,6 +666,7 @@ class AppTest(unittest.TestCase):
                     loop.close()
                 self.assertEqual(client.get(path + "/turn-state").json(), {
                     "processing": False,
+                    "awaiting_widgets": [],
                     "prompts": [
                         {"event_id": "ask_1", "renderer": "kt.ask_text", "surface": "chat",
                          "spec": {"prompt": "Colour?", "placeholder": "Any"}},
@@ -675,6 +678,22 @@ class AppTest(unittest.TestCase):
                 self.assertEqual([item["event_id"] for item in client.get(path + "/turn-state").json()["prompts"]], ["card_1"])
                 widgets.pending_replies.pop("card_1")
                 self.assertEqual(client.get(path + "/turn-state").json()["prompts"], [])
+
+                # A tool can still be waiting even when KT reports an idle turn.
+                from kohakuterrarium.modules.output.widgets.service import WidgetRecord
+
+                for renderer in ("kt.ui", "kt.app"):
+                    widgets.registry.add(WidgetRecord(widget_id=renderer, renderer=renderer, title=renderer))
+                stream = widgets._add_consumer("kt.ui", None, once=False)
+                waiter = widgets._add_consumer("kt.app", {"choose"}, once=True)
+                try:
+                    state = client.get(path + "/turn-state").json()
+                    self.assertEqual(state["awaiting_widgets"], [{"event_id": "kt.app", "title": "kt.app"}])
+                    self.assertEqual(state["prompts"], [])
+                finally:
+                    widgets._remove_consumer("kt.app", waiter)
+                    widgets._remove_consumer("kt.ui", stream)
+                self.assertEqual(client.get(path + "/turn-state").json()["awaiting_widgets"], [])
 
     def test_permgate_approves_or_denies_a_tool_over_chat(self):
         with self.client() as (client, scratch), patch(

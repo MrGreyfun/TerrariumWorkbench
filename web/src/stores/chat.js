@@ -1,9 +1,10 @@
 import { reactive, watch } from 'vue'
-import { request, requestMessageQueue, socketUrl } from '../api/kt.js'
+import { request, requestChatHistory, requestMessageQueue, socketUrl } from '../api/kt.js'
 import { boundedRatio, recordChatStats } from './chatStats.js'
 import { imageDraftFromMessage, imageMessageParts, messageImages } from './chatImages.js'
 import { clientHello, createChatUi } from './chatUi.js'
 import { applyWidgetFrame, isToastOnly, isWaitingPrompt, isWidgetFrame, mergeWidget, widgetEventId } from './chatWidgets.js'
+import { createWidgetHistory, reconcileWaits, updateWait } from './widgetHistory.js'
 import { preferences } from './preferences.js'
 import { mergeToolMedia, snapshotToolResult, toolOutputText, toolResult, untagToolResult } from './toolMedia.js'
 
@@ -594,7 +595,8 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         promoted: new Set(), jobs: [], jobsError: '', jobsRequest: 0, reveal: null,
         subagentRuns: new Map(), subagentViews: new Map(), selectedSubagent: null,
         turnFrames: 0, streamConnection: null, liveCompletion: null, lastCompletion: null,
-        promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0, widgetHistory: new Map(),
+        promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0,
+        widgetHistory: createWidgetHistory(), waitingWidgets: new Map(),
       })
     }
     return states.get(id)
@@ -741,6 +743,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     if (requestId !== chat.turnStateRequest || current.graph_id !== graph.value?.graph_id) return false
     // A frame that arrived while the request was in flight is the newer word for its prompt.
     const settled = eventId => (chat.promptSeen.get(eventId) || 0) > promptMark
+    reconcileWaits(chat, state?.awaiting_widgets, settled)
     const waiting = new Set()
     for (const prompt of Array.isArray(state?.prompts) ? state.prompts : []) {
       if (settled(prompt.event_id)) continue
@@ -900,7 +903,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     if (frame.type === 'widget_ack') return chat.ui.acknowledge(frame)
     // These frames decide the turn and prompt state that a snapshot of the backend also reports.
     if (TURN_FRAMES.has(frame.type) || isProcessingError(frame)) chat.turnFrames += 1
-    if (isWidgetFrame(frame)) {
+    if (isWidgetFrame(frame) && frame.type !== 'widget_state') {
       chat.promptFrames += 1
       chat.promptSeen.set(widgetEventId(frame), chat.promptFrames)
     }
@@ -935,8 +938,14 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       chat.streamingId = null
       chat.liveCompletion = null
     } else if (isWidgetFrame(frame)) {
-      const known = chat.messages.some(row => row.id === `prompt:${widgetEventId(frame)}`)
+      const id = widgetEventId(frame)
+      const known = chat.messages.some(row => row.eventId === id)
       const row = applyWidgetFrame(chat.messages, frame, at || Date.now())
+      if (!row && (frame.update_target || ['widget_state', 'widget_update', 'widget_close'].includes(frame.type))) {
+        chat.widgetHistory.remember(frame, at || Date.now())
+      }
+      if (!known && row?.role === 'widget') chat.widgetHistory.replay(chat.messages, id)
+      if (id && row?.role !== 'prompt') updateWait(chat, row, frame)
       if (!known && !frame.replay && !frame.history && row?.kind === 'notification' && row.surface === 'toast') {
         showToast(chat, creature, row)
       }
@@ -1001,42 +1010,46 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     }
   }
 
+  // The live registry identifies outstanding waits but has no application
+  // document. Look up just those widgets without moving the reader's cursor.
+  async function recoverWaitingWidgets(chat, current, target, cursor) {
+    const missing = new Set(chat.waitingWidgets.keys())
+    if (!missing.size || cursor.stream !== 'events') return
+    for (const row of chat.messages) if (row.role === 'widget') missing.delete(row.eventId)
+    const requestId = chat.turnStateRequest
+    for (let page = 0; missing.size && cursor.has_older && cursor.before && page < INITIAL_PAGES; page++) {
+      const result = await requestChatHistory(current.graph_id, target, cursor)
+      const next = result.history_page
+      if (requestId !== chat.turnStateRequest || current.graph_id !== graph.value?.graph_id
+        || next.reset_required || next.history_id !== cursor.history_id || next.stream !== 'events') return
+      const events = (result.events || []).filter(event => missing.has(widgetEventId(event)))
+      chat.widgetHistory.restore(chat, events, time)
+      for (const event of events) if (event.type === 'widget') missing.delete(widgetEventId(event))
+      for (const id of missing) if (!chat.waitingWidgets.has(id)) missing.delete(id)
+      if (events.length) chat.messages.sort((a, b) => a.at - b.at)
+      if (next.before === cursor.before) break
+      cursor = next
+    }
+  }
+
   async function loadHistory(key, current = graph.value, older = false) {
     if (!current) return false
     const chat = forNode(key, current.graph_id)
     const initial = !older && !chat.history
     const channel = key.startsWith('channel:')
     const target = channel ? `ch:${key.slice(8)}` : key.slice(9)
-    const query = new URLSearchParams({ limit: '200' })
-    if (older && chat.history?.before) {
-      query.set('before', chat.history.before)
-      query.set('history_id', chat.history.history_id)
-      query.set('stream', chat.history.stream)
-    }
     try {
-      const page = await request(`/api/sessions/${encode(current.graph_id)}/creatures/${encode(target)}/history?${query}`)
+      const page = await requestChatHistory(current.graph_id, target, older ? chat.history : null)
       if (page.history_page.reset_required && older) return loadHistory(key, current)
       const events = (page.events || []).map(event => ({
         ...event, _history_id: page.history_page.history_id, _history_stream: page.history_page.stream,
       }))
-      if (!channel && page.history_page.stream === 'events') {
-        if (chat.history && chat.history.history_id !== page.history_page.history_id) chat.widgetHistory.clear()
-        for (const event of events.filter(isWidgetFrame)) {
-          const key = event._history_key ?? `${event.type}:${widgetEventId(event)}:${event.ts ?? event.timestamp}`
-          chat.widgetHistory.set(key, event)
-        }
-      }
       const entries = channel ? page.messages.map(channelMessage)
         : page.history_page.stream === 'snapshot'
           ? snapshotMessages(page.messages.map(item => ({
               ...item, _history_id: page.history_page.history_id, _history_stream: 'snapshot',
             })), chat.messages)
-          : [
-              ...historyMessages(events.filter(event => !isWidgetFrame(event)), chat.messages),
-              ...historyMessages([...chat.widgetHistory.values()].sort((a, b) => (
-                time(a.ts || a.timestamp) - time(b.ts || b.timestamp) || a.event_id - b.event_id
-              ))),
-            ]
+          : historyMessages(events.filter(event => !isWidgetFrame(event)), chat.messages)
       if (!channel && page.history_page.stream !== 'snapshot') {
         // Older pages can reveal a boundary before a reply already on screen.
         reconcileAssistantIds([...chat.messages, ...entries])
@@ -1060,6 +1073,11 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         if (streamed) adoptStreamed(streamed, message)
         else mergeMessage(chat.messages, message)
       }
+      // With equal timestamps the tool call precedes its widget.
+      if (stored) {
+        if (chat.history && chat.history.history_id !== page.history_page.history_id) chat.widgetHistory.clear()
+        chat.widgetHistory.restore(chat, events, time)
+      }
       chat.messages.sort((left, right) => left.at - right.at)
       if (!channel) {
         const known = chat.promoted.size
@@ -1080,6 +1098,9 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         for (let loaded = 1; loaded < INITIAL_PAGES && chat.history.has_older && visibleMessages(chat.messages) < INITIAL_MESSAGES; loaded++) {
           if (!(await loadHistory(key, current, true))) break
         }
+      }
+      if (!older && !channel && chat.waitingWidgets.size) {
+        await recoverWaitingWidgets(chat, current, target, initial ? chat.history : page.history_page)
       }
       return true
     } catch (error) {

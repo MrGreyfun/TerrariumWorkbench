@@ -634,6 +634,21 @@ body:has(.configuration-dialog[open]) { overflow: hidden; }
 .command-confirmation p { margin: 0 0 8px; white-space: pre-wrap; }
 .command-actions { display: flex; gap: 7px; }
 .command-actions button { padding: 5px 10px; font-size: 12px; }
+.waiting-widgets { flex: none; max-height: 96px; overflow-y: auto; margin: 0 10px 6px; }
+.waiting-widgets button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 7px;
+  padding: 7px 10px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--accent-ink);
+  background: var(--accent-subtle);
+}
+.waiting-widgets .ui-icon { width: 14px; height: 14px; }
+.waiting-widgets span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.waiting-widgets strong { font-weight: 600; }
 .message-queue {
   flex: none;
   margin: 0 10px 5px;

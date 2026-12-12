@@ -294,10 +294,37 @@ def waiting_prompts(agent):
     return prompts
 
 
+def awaiting_widgets(agent):
+    """Snapshot one-shot waits. KT emits 'awaiting' live but omits it from history.
+
+    KT 2.2.5 has no public registry iterator. If the layout changes, omit the
+    snapshot so a client can still rely on live frames. Specs and saved state
+    belong to the paged history, not the registry.
+    """
+    widgets = getattr(getattr(agent, "output_router", None), "widgets", None)
+    records = getattr(getattr(widgets, "registry", None), "_records", None)
+    if not isinstance(records, dict):
+        return None
+    waiting = []
+    for event_id, record in list(records.items()):
+        if getattr(record, "renderer", None) not in ("kt.ui", "kt.app") or record.closed:
+            continue
+        consumers = getattr(record, "consumers", None)
+        if consumers is None or any(not hasattr(consumer, "once") for consumer in consumers):
+            return None
+        if any(consumer.once for consumer in consumers):
+            waiting.append({"event_id": event_id, "title": record.title})
+    return waiting
+
+
 @router.get("/turn-state")
-def turn_state(graph_id: str, creature_id: str, service=Depends(get_service)):
+async def turn_state(graph_id: str, creature_id: str, service=Depends(get_service)):
     agent = creature_for(service, graph_id, creature_id).agent
-    return {"processing": bool(agent.is_processing), "prompts": waiting_prompts(agent)}
+    state = {"processing": bool(agent.is_processing), "prompts": waiting_prompts(agent)}
+    waiting = awaiting_widgets(agent)
+    if waiting is not None:
+        state["awaiting_widgets"] = waiting
+    return state
 
 
 def subagent_items(agent):
