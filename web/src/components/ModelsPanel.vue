@@ -96,7 +96,7 @@ function created(name) {
           <h3 id="providers-heading">Providers</h3>
           <div class="global-settings-actions">
             <button v-if="configuredDefault && !defaultInCatalog" type="button" :disabled="busy" @click="$emit('clear-default')">Clear default</button>
-            <button id="add-provider" class="provider-add" type="button" :disabled="busy || (!catalog.length && !types.length)" @click="openAdd">
+            <button id="add-provider" class="primary provider-add" type="button" :disabled="busy || (!catalog.length && !types.length)" @click="openAdd">
               <UiIcon name="plus" /> Add provider
             </button>
           </div>

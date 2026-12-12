@@ -984,8 +984,7 @@ body:has(.configuration-dialog[open]) { overflow: hidden; }
 .provider-status.ready, .model-default-tag { background: #eaf2eb; color: #385f46; }
 .provider-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #9b8251; }
 .provider-status.ready::before { background: #47815a; }
-.models-page button.provider-add { display: inline-flex; justify-content: center; align-items: center; gap: 5px; padding: 7px 11px; border-color: var(--settings-green); background: var(--settings-green); color: #fff; font-size: 13px; font-weight: 600; }
-.models-page button.provider-add:hover:not(:disabled) { background: #264b3d; }
+.models-page button.provider-add { display: inline-flex; justify-content: center; align-items: center; gap: 5px; padding: 7px 11px; font-size: 13px; }
 .tool-credentials { border-top: 1px solid var(--line); padding-top: 14px; }
 .tool-credentials summary { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 0; cursor: pointer; font-size: 13px; font-weight: 600; color: #526258; }
 .tool-credentials summary::-webkit-details-marker { display: none; }

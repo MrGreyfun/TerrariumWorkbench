@@ -153,7 +153,7 @@ function testModel() {
       <h4>Model catalog</h4>
       <div class="global-settings-actions">
         <button v-if="canDiscover && !discovered" type="button" :disabled="busy" title="Browse this provider’s models to open or create a preset" @click="discover()">Discover models</button>
-        <button v-if="provider.source !== 'missing'" class="provider-add" type="button" :disabled="busy" @click="openEditor()"><UiIcon name="plus" />Add model</button>
+        <button v-if="provider.source !== 'missing'" class="primary provider-add" type="button" :disabled="busy" @click="openEditor()"><UiIcon name="plus" />Add model</button>
       </div>
     </div>
     <section v-if="discovered" class="form-stack global-settings-discovery">
