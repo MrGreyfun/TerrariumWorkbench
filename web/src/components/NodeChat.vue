@@ -8,6 +8,7 @@ import ToolCall from './ToolCall.vue'
 import QuickModel from './QuickModel.vue'
 import UiIcon from './UiIcon.vue'
 import { setToolGroupExpanded, toolGroupExpanded, toolGroupStatus, transcriptEntries } from '../stores/toolTranscript.js'
+import { preferences } from '../stores/preferences.js'
 import { slashMatches } from '../stores/slashCommands.js'
 import { contextStats } from '../stores/chatStats.js'
 import { clipboardImages, imageTypes, readDraftImage } from '../stores/chatImages.js'
@@ -49,6 +50,7 @@ let locating = null
 const NEAR_TOP = 160
 const OLDER_PAGES = 25
 const transcript = computed(() => transcriptEntries(props.chat.messages.filter(row => !isToastOnly(row))))
+const groupExpanded = calls => toolGroupExpanded(calls, !preferences.collapseTools)
 const pendingPrompt = computed(() => props.chat.messages.find(isWaitingPrompt))
 const slash = computed(() => !props.channel && !props.readOnly && !props.chat.attachments.length && /^\/[\w-]*$/.test(props.chat.draft))
 const hasInput = computed(() => Boolean(props.chat.draft.trim() || props.chat.attachments.length))
@@ -128,7 +130,7 @@ async function findMessage(target) {
   if (target.id) {
     if (target.id.startsWith('tool:')) {
       const group = transcript.value.find(({ calls }) => calls?.length > 1 && calls.some(call => call.id === target.id))
-      if (group && !toolGroupExpanded(group.calls)) {
+      if (group && !groupExpanded(group.calls)) {
         setToolGroupExpanded(group.calls, true)
         await nextTick()
       }
@@ -334,7 +336,7 @@ function onKey(event) {
 </script>
 
 <template>
-  <div class="node-chat nodrag nopan nowheel" :class="{ 'focus-chat': focused }">
+  <div class="node-chat nodrag nopan nowheel" :class="{ 'focus-chat': focused }" :style="{ '--chat-text-size': preferences.chatTextSize + 'px' }">
     <div ref="list" class="chat-log" role="log" :aria-label="`${name} messages`" tabindex="0" @scroll="onScroll">
       <p v-if="loadingOlder" class="older-progress" role="status">Loading earlier messages…</p>
       <p v-if="!transcript.length" class="chat-empty">{{ channel ? 'No messages in this channel yet.' : readOnly ? 'No messages in this run.' : 'Send a message to begin.' }}</p>
@@ -342,12 +344,12 @@ function onKey(event) {
         <article v-if="calls" class="chat-message tool-activity">
           <ToolCall v-if="calls.length === 1" :message="calls[0]" :detail="detail" @promote="promote(calls[0])" @trajectory="showInTrajectory(calls[0])" @preview="openImage" />
           <template v-else>
-            <details class="tool-disclosure tool-group" :open="toolGroupExpanded(calls)">
-              <summary @click.prevent="setToolGroupExpanded(calls, !toolGroupExpanded(calls))">
+            <details class="tool-disclosure tool-group" :open="groupExpanded(calls)">
+              <summary @click.prevent="setToolGroupExpanded(calls, !groupExpanded(calls))">
                 <strong>{{ calls.length }} tool calls</strong>
                 <span v-for="status in toolGroupStatus(calls)" :key="status.state" class="tool-status" :class="status.state">{{ status.label }}</span>
               </summary>
-              <div v-if="toolGroupExpanded(calls)" class="tool-group-list">
+              <div v-if="groupExpanded(calls)" class="tool-group-list">
                 <ToolCall v-for="call in calls" :key="call.id" :message="call" :detail="detail" @promote="promote(call)" @trajectory="showInTrajectory(call)" @preview="openImage" />
               </div>
             </details>

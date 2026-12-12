@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { request } from './api/kt.js'
 import ChannelDialog from './components/ChannelDialog.vue'
+import GlobalSettingsDialog from './components/GlobalSettingsDialog.vue'
 import GraphCanvas from './components/GraphCanvas.vue'
 import NodeChat from './components/NodeChat.vue'
 import SubagentSelector from './components/SubagentSelector.vue'
@@ -18,6 +19,7 @@ import { createTrajectory } from './stores/trajectory.js'
 const workspace = createWorkspace()
 const { state, project, graph, session } = workspace
 const mode = ref(null)
+const globalSettingsButton = ref()
 const resumeTarget = ref(null)
 const busy = ref(null)
 const actionError = ref('')
@@ -116,6 +118,11 @@ function addCreature(point = null) {
 function configure(key) {
   settingsTarget.value = key.slice(9)
   mode.value = 'settings'
+}
+
+function closeGlobalSettings() {
+  mode.value = null
+  nextTick(() => globalSettingsButton.value?.focus())
 }
 
 async function restartWithSettings() {
@@ -220,6 +227,9 @@ async function stopSession() {
         <p v-if="!state.projects.length && !state.loading" class="sidebar-empty">Add a folder to organize your sessions.</p>
       </div>
       <footer class="sidebar-footer">
+        <button ref="globalSettingsButton" type="button" class="sidebar-settings" aria-haspopup="dialog" @click="mode = 'global-settings'">
+          <UiIcon name="gear" /> Settings
+        </button>
         Powered by <a href="https://github.com/Kohaku-Lab/KohakuTerrarium" target="_blank" rel="noreferrer">KohakuTerrarium</a>
       </footer>
     </aside>
@@ -321,7 +331,8 @@ async function stopSession() {
         <button type="button" class="icon-button" aria-label="Dismiss notification" @click="chat.dismissToast(toast.id)">×</button>
       </article>
     </div>
-    <ProjectDialog v-if="mode === 'project'" :save="workspace.addProject" @close="mode = null" />
+    <GlobalSettingsDialog v-if="mode === 'global-settings'" @close="closeGlobalSettings" />
+    <ProjectDialog v-else-if="mode === 'project'" :save="workspace.addProject" @close="mode = null" />
     <ResumeDialog v-else-if="mode === 'resume'" :session="resumeTarget" :resume="resumeSession" @close="mode = null" />
     <ChannelDialog v-else-if="mode === 'channel'" :graph-id="state.graphId" @close="mode = null" @created="mode = null; workspace.refresh()" />
     <SettingsDialog

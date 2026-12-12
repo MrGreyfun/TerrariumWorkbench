@@ -15,9 +15,9 @@ export function transcriptEntries(messages) {
   return entries
 }
 
-export function toolGroupExpanded(calls) {
+export function toolGroupExpanded(calls, defaultExpanded = false) {
   if (calls.some(call => call.groupExpanded === true)) return true
-  return calls.every(call => call.groupExpanded === undefined) && calls.some(call => call.expanded)
+  return calls.every(call => call.groupExpanded === undefined) && (defaultExpanded || calls.some(call => call.expanded))
 }
 
 export function setToolGroupExpanded(calls, expanded) {

@@ -1,14 +1,19 @@
-export async function request(url, { method = 'GET', body, signal } = {}) {
+export async function request(url, options) {
+  const response = await requestResponse(url, options)
+  return response.headers.get('content-type')?.includes('application/json') ? response.json() : null
+}
+
+export async function requestResponse(url, { method = 'GET', body, signal, headers } = {}) {
   const response = await fetch(url, {
     method,
     signal,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  const data = response.headers.get('content-type')?.includes('application/json')
-    ? await response.json()
-    : null
   if (!response.ok) {
+    const data = response.headers.get('content-type')?.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null
     const detail = data?.detail
     const error = new Error(
       (typeof detail === 'string' ? detail : detail?.message) ||
@@ -16,9 +21,10 @@ export async function request(url, { method = 'GET', body, signal } = {}) {
       `KT request failed (${response.status})`,
     )
     error.status = response.status
+    error.auth = response.headers.get('X-Auth-Required') || (detail?.error === 'admin_required' ? 'admin' : '')
     throw error
   }
-  return data
+  return response
 }
 
 export function requestMessageQueue(graphId, creatureId, { id, steer, ...options } = {}) {

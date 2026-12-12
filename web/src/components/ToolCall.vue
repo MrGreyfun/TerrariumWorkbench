@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { presentTool, toolStatus } from '../stores/toolTranscript.js'
+import { preferences } from '../stores/preferences.js'
 import CodeBlock from './CodeBlock.vue'
 import FileToolPreview from './FileToolPreview.vue'
 import ToolMedia from './ToolMedia.vue'
@@ -9,7 +10,8 @@ const props = defineProps({ message: Object, detail: Function })
 const emit = defineEmits(['promote', 'trajectory', 'preview'])
 // Tools that wait for the user cannot move to the background: nobody would be left to answer them.
 const INTERACTIVE_TOOLS = new Set(['ask_user', 'show_card'])
-const view = computed(() => presentTool(props.message, Boolean(props.message.expanded)))
+const expanded = computed(() => props.message.expanded ?? !preferences.collapseTools)
+const view = computed(() => presentTool(props.message, expanded.value))
 const canPromote = computed(() => props.message.state === 'running' && Boolean(props.message.jobId)
   && !props.message.promoted && !props.message.startedInBackground && !INTERACTIVE_TOOLS.has(props.message.by))
 const statusLabel = computed(() => (props.message.promoted && props.message.state === 'running'
@@ -49,8 +51,8 @@ async function loadDetails() {
 </script>
 
 <template>
-  <details class="tool-disclosure tool-call" :open="Boolean(message.expanded)" :data-message-id="message.id">
-    <summary @click.prevent="message.expanded = !message.expanded">
+  <details class="tool-disclosure tool-call" :open="expanded" :data-message-id="message.id">
+    <summary @click.prevent="message.expanded = !expanded">
       <strong :title="message.by">{{ view.action }}</strong>
       <span v-if="view.summary || view.totals" class="tool-summary-text" :title="view.path || view.summary">
         <span v-if="view.summary" class="tool-summary-label">{{ view.summary }}<template v-if="view.totals"> ·</template></span>

@@ -5,19 +5,26 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from kohakuterrarium.api.app import create_app as create_kt_app
+from kohakuterrarium.api.deps import resolve_request_session_dir
+from kohakuterrarium.utils.config_dir import config_dir
 
-from workbench import configuration, copy_setup, message_queue, path_picker_api, sessions
+from workbench import configuration, copy_setup, global_settings, message_queue, path_picker_api, sessions
 
 router = APIRouter(prefix="/api/workbench")
 
 
 @router.get("/info")
-def info():
-    return {"name": "Terrarium Workbench", "kt_version": version("kohakuterrarium")}
+def info(session_dir=Depends(resolve_request_session_dir)):
+    return {
+        "name": "Terrarium Workbench",
+        "kt_version": version("kohakuterrarium"),
+        "config_dir": str(config_dir()),
+        "session_dir": str(session_dir),
+    }
 
 
 def create_app(*, serve_frontend=True):
@@ -32,6 +39,7 @@ def create_app(*, serve_frontend=True):
     app.include_router(message_queue.router, prefix="/api/workbench")
     app.include_router(copy_setup.router, prefix="/api/workbench")
     app.include_router(path_picker_api.router, prefix="/api/workbench")
+    app.include_router(global_settings.router, prefix="/api/workbench")
     dist = Path(__file__).resolve().parents[1] / "web" / "dist"
     index = dist / "index.html"
     if serve_frontend and index.is_file():

@@ -17,8 +17,6 @@ uv venv
 uv pip install -e ".[dev]"
 ~~~
 
-Activate the KT virtual environment, then follow the KT quick start to configure a model provider and set a default model. [KohakuTerrarium quick start](https://github.com/MrGreyfun/KohakuTerrarium/blob/workbench/backend/README.md#quick-start)
-
 ### 2. Build and run Workbench
 
 With the KT virtual environment active, run these commands from the Terrarium Workbench checkout.
@@ -29,7 +27,7 @@ npm --prefix web run build
 python -m workbench
 ~~~
 
-Open [http://127.0.0.1:8010](http://127.0.0.1:8010), add a project folder, and start a session.
+Open [http://127.0.0.1:8010](http://127.0.0.1:8010). Use **Settings** in the lower-left corner to configure a Provider and choose a default model, then add a project folder and start a session. Workbench shares these settings with KT.
 
 Development and testing used Python 3.13.18 and Node.js 26.13.1 on Windows.
 

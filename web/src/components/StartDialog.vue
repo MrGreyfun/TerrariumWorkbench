@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { request } from '../api/kt.js'
+import { baseModelId, defaultModelPath, modelId } from '../api/settings.js'
 import PathField from './PathField.vue'
 
 const props = defineProps({
@@ -19,6 +20,8 @@ const model = ref('')
 const root = ref(false)
 const filter = ref('')
 const models = ref([])
+const automaticModel = ref('')
+const defaultWarning = ref('')
 const templates = ref([])
 const loadingTemplates = ref(true)
 const templateError = ref(false)
@@ -53,11 +56,24 @@ const sources = computed(() => {
 
 onMounted(async () => {
   dialog.value.showModal()
-  const [modelResult, creatureResult, recipeResult] = await Promise.allSettled([
+  const [modelResult, creatureResult, recipeResult, defaultResult] = await Promise.allSettled([
     request('/api/catalog/models'), request('/api/catalog/creatures-scan'),
-    request('/api/catalog/terrariums-scan'),
+    request('/api/catalog/terrariums-scan'), request(defaultModelPath),
   ])
   models.value = modelResult.value || []
+  const defaultName = defaultResult.value?.default_model
+  if (defaultName && step.value === 'creature') {
+    const base = baseModelId(defaultName)
+    const matches = models.value.filter(row => modelId(row) === base || (!base.includes('/') && row.name === base))
+    if (matches.length === 1 && matches[0].available !== false) {
+      if (!model.value) {
+        automaticModel.value = modelId(matches[0]) + defaultName.slice(base.length)
+        model.value = source.value ? '' : automaticModel.value
+      }
+    } else {
+      defaultWarning.value = `The default model ${defaultName} is unavailable. Select a model for this Creature.`
+    }
+  }
   templates.value = [
     ...(creatureResult.value || []).map(item => ({ ...item, kind: 'Creature' })),
     ...(props.mode === 'add' ? [] : (recipeResult.value || []).map(item => ({ ...item, kind: 'Recipe' }))),
@@ -65,6 +81,11 @@ onMounted(async () => {
   loadingTemplates.value = false
   templateError.value = creatureResult.status === 'rejected' ||
     (props.mode !== 'add' && recipeResult.status === 'rejected')
+})
+
+watch(source, (value, previous) => {
+  if (value && !previous && model.value === automaticModel.value) model.value = ''
+  if (!value && previous && !model.value) model.value = automaticModel.value
 })
 
 watch([projectId, sourceMode, source, workdir], () => {
@@ -249,12 +270,14 @@ async function submit() {
             </label>
             <label>Model
               <select v-model="model" :required="!source">
-                <option value="">Use model from configuration</option>
+                <option value="">{{ source ? 'Use model from configuration' : 'Select a model' }}</option>
+                <option v-if="automaticModel.includes('@')" :value="automaticModel">{{ automaticModel }}</option>
                 <option
                   v-for="entry in models" :key="`${entry.provider}/${entry.name}`" :value="`${entry.provider}/${entry.name}`"
                   :disabled="entry.available === false"
                 >{{ entry.name }} · {{ entry.provider }}</option>
               </select>
+              <span v-if="defaultWarning && !source">{{ defaultWarning }}</span>
             </label>
           </div>
           <PathField v-model="workdir" label="Working directory" :directory="project?.path" :placeholder="project?.path" />

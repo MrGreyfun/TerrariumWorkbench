@@ -4,6 +4,7 @@ import { createChat, creatureKey, historyMessages, mergeMessage } from '../web/s
 import { contextStats } from '../web/src/stores/chatStats.js'
 import { presentTool } from '../web/src/stores/toolTranscript.js'
 import { createTrajectory, projectTrajectory } from '../web/src/stores/trajectory.js'
+import { preferences } from '../web/src/stores/preferences.js'
 
 function fixtureChat(t, respond = () => ({ events: [], messages: [], history_page: { stream: 'events', history_id: 'fixture' } })) {
   const sockets = []
@@ -37,6 +38,26 @@ function fixtureChat(t, respond = () => ({ events: [], messages: [], history_pag
   const receive = frame => sockets[0].onmessage({ data: JSON.stringify({ source: 'root', ...frame }) })
   return { chat, receive, graph, socket: sockets[0], root: creatureKey('root_1'), worker: creatureKey('worker_1') }
 }
+
+test('global attention preferences notify once for each live turn and input request', async t => {
+  const previous = { ...preferences }
+  Object.assign(preferences, { notifyComplete: true, notifyInput: true })
+  t.after(() => Object.assign(preferences, previous))
+  const { chat, receive } = fixtureChat(t)
+  const prompt = { type: 'widget', renderer: 'kt.confirm', event_id: 'live-prompt', interactive: true }
+  receive({ ...prompt, event_id: 'replayed-prompt', replay: true })
+  receive(prompt)
+  receive(prompt)
+  const start = { type: 'processing_start', turn_index: 1, branch_id: 1 }
+  const end = { ...start, type: 'processing_end' }
+  receive({ ...end, replay: true })
+  receive(start)
+  receive(end)
+  receive(end)
+  receive(start)
+  receive(end)
+  assert.deepEqual(chat.toasts.map(item => item.row.spec.text), ['Waiting for your input.', 'Turn finished.'])
+})
 
 test('interleaves Bash commands, results and assistant text and deduplicates mirrored and historical tools', async t => {
   const events = [

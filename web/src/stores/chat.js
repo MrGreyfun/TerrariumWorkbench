@@ -3,6 +3,7 @@ import { request, requestMessageQueue, socketUrl } from '../api/kt.js'
 import { boundedRatio, recordChatStats } from './chatStats.js'
 import { imageDraftFromMessage, imageMessageParts, messageImages } from './chatImages.js'
 import { applyWidgetFrame, isToastOnly, isWaitingPrompt, isWidgetFrame, mergeWidget, widgetEventId } from './chatWidgets.js'
+import { preferences } from './preferences.js'
 import { mergeToolMedia, snapshotToolResult, toolOutputText, toolResult, untagToolResult } from './toolMedia.js'
 
 export const creatureKey = id => `creature:${id}`
@@ -570,7 +571,8 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         messageQueue: { instance: null, revision: -1, applied: 0, messages: [], busy: new Set(), editing: null, retry: null },
         promoted: new Set(), jobs: [], jobsError: '', jobsRequest: 0, reveal: null,
         subagentRuns: new Map(), subagentViews: new Map(), selectedSubagent: null,
-        turnFrames: 0, promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0, widgetHistory: new Map(),
+        turnFrames: 0, liveCompletion: null, lastCompletion: null,
+        promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0, widgetHistory: new Map(),
       })
     }
     return states.get(id)
@@ -899,11 +901,15 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       if (input) chat.rejectedImage = imageDraftFromMessage(input)
       chat.processing = false
       chat.streamingId = null
+      chat.liveCompletion = null
     } else if (isWidgetFrame(frame)) {
       const known = chat.messages.some(row => row.id === `prompt:${widgetEventId(frame)}`)
       const row = applyWidgetFrame(chat.messages, frame, at || Date.now())
       if (!known && !frame.replay && !frame.history && row?.kind === 'notification' && row.surface === 'toast') {
         showToast(chat, creature, row)
+      }
+      if (!known && !frame.replay && !frame.history && preferences.notifyInput && row?.interactive && isWaitingPrompt(row)) {
+        showToast(chat, creature, { eventId: `needs-input:${row.eventId}`, spec: { level: 'info', text: 'Waiting for your input.' } })
       }
       if (frame.type === 'ui_reply_ack' && frame.status === 'unknown' && row && !row.resolved) {
         void syncTurnState(chat.key, current)
@@ -920,6 +926,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     } else if (frame.type === 'processing_start') {
       chat.processing = true
       chat.streamingId = turn || liveKey(chat)
+      if (!frame.replay && !frame.history) chat.liveCompletion = { connection: socketGeneration, id: chat.streamingId }
     } else if (frame.type === 'image') {
       const image = assistantImageMessage(frame, chat.messages, [])
       if (image) {
@@ -941,6 +948,16 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         chat.unread += 1
       }
     } else if (['processing_end', 'idle'].includes(frame.type)) {
+      const live = chat.liveCompletion
+      const completed = turn || live?.id
+      if (frame.type === 'processing_end' && !frame.replay && !frame.history && live?.connection === socketGeneration
+        && (!turn || turn === live.id) && completed !== chat.lastCompletion) {
+        chat.lastCompletion = completed
+        if (preferences.notifyComplete) {
+          showToast(chat, creature, { eventId: `completed:${completed}`, spec: { level: 'info', text: 'Turn finished.' } })
+        }
+      }
+      chat.liveCompletion = null
       chat.processing = false
       chat.streamingId = null
       if (frame.type === 'processing_end') void loadHistory(creatureKey(creature.creature_id), current)
