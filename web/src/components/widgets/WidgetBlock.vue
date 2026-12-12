@@ -1,8 +1,10 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { convertMarkup } from '../../ktui/markup.js'
 import { repairSpec } from '../../ktui/repair.js'
 import UiIcon from '../UiIcon.vue'
+import { appContext } from './appFrames.js'
+import AppFrame from './AppFrame.vue'
 import './chatUi.css'
 
 const UiTree = defineAsyncComponent(() => import('../../ktui/UiTree.vue'))
@@ -11,6 +13,8 @@ const emit = defineEmits(['resize'])
 const panel = ref()
 const expandButton = ref()
 const expanded = ref(false)
+const app = computed(() => props.row.renderer === 'kt.app')
+provide(appContext, { row: props.row, block: computed(() => props.part?.block), expanded })
 const spec = shallowRef()
 const problem = ref('')
 const skipped = ref(0)
@@ -23,7 +27,7 @@ const widget = computed(() => ({
 }))
 const host = {
   setState: patch => props.chat.ui.setState(props.row, props.part?.block, patch),
-  send: (name, data) => props.chat.ui.send(props.row, name, data),
+  send: (name, data, origin) => props.chat.ui.send(props.row, name, data, origin),
   say: text => props.chat.ui.say(text),
   get sayBlocked() { return props.chat.submitting ? 'Sending a message…' : '' },
 }
@@ -31,6 +35,7 @@ const host = {
 // Keep the last drawable tree while a token or an expression is incomplete.
 watch([() => props.part?.source, () => props.row.spec, streaming], () => {
   problem.value = ''
+  if (app.value) return
   try {
     const input = props.part ? convertMarkup(props.part.source, {
       dropOpenDiagram: streaming.value, holdOpenHtml: streaming.value,
@@ -78,12 +83,13 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <section ref="panel" class="chat-ui" :class="{ expanded }" @keydown.esc="escape">
+  <section ref="panel" class="chat-ui" :class="{ expanded, 'chat-app': app }" @keydown.esc="escape">
     <header class="chat-ui-bar">
       <UiIcon name="layers" />
-      <span>{{ row.title || 'Interactive' }}</span>
+      <span>{{ row.title || (app ? 'App' : 'Interactive') }}</span>
       <small v-if="streaming">Rendering…</small>
       <small v-else-if="row.closed">Closed</small>
+      <small v-else-if="row.awaiting">Waiting for input</small>
       <button ref="expandButton" type="button" :aria-label="expanded ? 'Collapse widget' : 'Expand widget'" :aria-expanded="expanded" @click="toggleExpanded">
         <UiIcon :name="expanded ? 'collapse' : 'expand'" />
       </button>
@@ -93,6 +99,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <p>{{ problem }}</p>
       <pre>{{ part?.source || JSON.stringify(row.spec, null, 2) }}</pre>
     </details>
+    <AppFrame v-else-if="app" :widget="row" :host="host" :delivery-error="stateError" />
     <UiTree v-else-if="spec" :widget="widget" :host="host" />
     <p v-if="stateError" class="chat-ui-note" role="status">{{ stateError }}</p>
     <p v-else-if="skipped && !streaming && !problem" class="chat-ui-note">Some elements could not be displayed.</p>

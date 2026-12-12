@@ -33,6 +33,14 @@ Right-click empty canvas space to add or paste a Creature. Select a Creature and
 
 Right-click a Creature or Channel to delete it, or select it and press **Delete**. You can also collapse a project's session list with the arrow beside its name.
 
+### Interactive replies
+
+Try asking a Creature to “show a monthly budget with a slider for the number of seats and a chart of the total.” KT can stream forms, tables, charts, diagrams, and formulas alongside Markdown. Use the expand button on a block to give it more room. The same controls and values appear in the Creature panel and Focus Chat.
+
+Workbench also runs KT `show_app` documents in a sandbox. Applications can use `kt.state` to save values and `kt.send` to send an interaction to their Creature. HTML previews inside `<ui>` blocks have no agent connection. A browser that supports `moveBefore` keeps a running app alive during view changes. Other browsers reload the app with its saved state.
+
+Inline controls use the original turn, branch and block identifier to save changes through KT. If those identifiers are unavailable, the controls still work locally, but their changes may be lost on reload.
+
 Development and testing used Python 3.13.18 and Node.js 26.13.1 on Windows.
 
 ## Contributing

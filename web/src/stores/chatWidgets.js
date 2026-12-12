@@ -16,7 +16,10 @@ export function mergeWidget(row, incoming) {
   if (incoming.specAt >= row.specAt) {
     row.spec = incoming.spec
     row.specAt = incoming.specAt
-    if (incoming.role === 'widget') row.title = incoming.title
+    if (incoming.role === 'widget') {
+      row.title = incoming.title
+      row.awaiting = incoming.awaiting
+    }
   }
   if (incoming.role === 'widget') {
     if (incoming.stateAt >= row.stateAt) {
@@ -24,6 +27,7 @@ export function mergeWidget(row, incoming) {
       row.stateAt = incoming.stateAt
     }
     row.closed ||= incoming.closed
+    if (row.closed) row.awaiting = false
     return row
   }
   if (incoming.resolved && !row.resolved) {
@@ -40,21 +44,25 @@ function applyRichWidget(messages, row, frame, eventId, at) {
     const incoming = {
       id: `widget:${eventId}`, eventId, role: 'widget', renderer: payload.renderer,
       title: payload.title || '', spec: payload.spec || {}, surface: frame.surface || 'chat',
-      at, specAt: at, state: payload.state || {}, stateAt: at, closed: false,
+      at, specAt: at, state: payload.state || {}, stateAt: at, closed: false, awaiting: Boolean(payload.awaiting),
     }
     if (row) return mergeWidget(row, incoming)
     messages.push(incoming)
     return messages.at(-1)
   }
   if (!row) return null
-  if (frame.type === 'widget_close') row.closed = true
+  if (frame.type === 'widget_close') {
+    row.closed = true
+    row.awaiting = false
+  }
   if (payload.state && at >= row.stateAt) {
-    row.state = payload.state
+    row.state = frame.type === 'widget_state' ? payload.state : { ...row.state, ...payload.state }
     row.stateAt = at
   }
   if ((frame.type === 'widget_update' || frame.update_target) && at >= row.specAt) {
     row.spec = payload.spec ?? row.spec
     row.title = payload.title ?? row.title
+    if (!row.closed) row.awaiting = payload.awaiting ?? row.awaiting
     row.specAt = at
   }
   return row
@@ -66,7 +74,7 @@ export function applyWidgetFrame(messages, frame, at, { history = false, snapsho
   if (typeof eventId !== 'string' || !eventId) return null
   const widget = messages.find(message => message.id === `widget:${eventId}`)
   const renderer = frame.payload?.renderer ?? frame.renderer
-  if (widget || renderer === 'kt.ui') return applyRichWidget(messages, widget, frame, eventId, at)
+  if (widget || renderer === 'kt.ui' || renderer === 'kt.app') return applyRichWidget(messages, widget, frame, eventId, at)
   if (frame.type === 'widget_state') return null
   const row = messages.find(message => message.id === `prompt:${eventId}`)
   if ((frame.type === 'widget' && frame.update_target) || frame.type === 'widget_update') {

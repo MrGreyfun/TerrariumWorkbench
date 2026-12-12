@@ -1399,6 +1399,30 @@ test('KT UI isolates inline state by Creature, turn and block during history rep
   assert.equal(await ui.say('  /clear  '), false)
 })
 
+test('a finished turn snapshot releases inline edits if the socket missed processing_end', async t => {
+  const { chat, socket, root, receive } = fixtureChat(t, url => url.includes('/turn-state')
+    ? { processing: false, prompts: [] }
+    : { history_page: { stream: 'events', history_id: 'h' }, events: [] })
+  socket.onopen()
+  await chat.loadHistory(root)
+  const turn = { turn_index: 3, branch_id: 1 }
+  receive({ type: 'processing_start', ...turn })
+  receive({ type: 'text', ...turn, content: '<ui><state n={2}/><slider bind="n"/></ui>' })
+  const { messages, ui } = chat.forNode(root)
+  ui.setState(messages.at(-1), '23456789.0', { n: 5 })
+  ui.flushPending()
+  assert.deepEqual(socket.sent, [clientHello])
+  await chat.loadHistory(root)
+  assert.equal(chat.forNode(root).streamingId, '3:1')
+  assert.deepEqual(socket.sent, [clientHello])
+  socket.onopen()
+  await chat.loadHistory(root)
+  await chat.loadHistory(root)
+  assert.deepEqual(socket.sent.slice(2), [{
+    type: 'inline_ui_state', target: 'root', ui_turn: 3, ui_branch: 1, block: '23456789.0', state: { n: 5 },
+  }])
+})
+
 test('rich widgets reconcile live state, recorded patches, messages and closure', t => {
   const { chat, socket, root, receive } = fixtureChat(t)
   socket.onopen()

@@ -593,7 +593,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
         messageQueue: { instance: null, revision: -1, applied: 0, messages: [], busy: new Set(), editing: null, retry: null },
         promoted: new Set(), jobs: [], jobsError: '', jobsRequest: 0, reveal: null,
         subagentRuns: new Map(), subagentViews: new Map(), selectedSubagent: null,
-        turnFrames: 0, liveCompletion: null, lastCompletion: null,
+        turnFrames: 0, streamConnection: null, liveCompletion: null, lastCompletion: null,
         promptFrames: 0, promptSeen: new Map(), turnStateRequest: 0, widgetHistory: new Map(),
       })
     }
@@ -755,7 +755,15 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
     for (const row of chat.messages) {
       if (isWaitingPrompt(row) && !waiting.has(row.eventId) && !settled(row.eventId)) row.state = 'closed'
     }
-    if (chat.turnFrames === turnMark) chat.processing = Boolean(state?.processing)
+    if (chat.turnFrames === turnMark) {
+      chat.processing = Boolean(state?.processing)
+      // A disconnect can hide processing_end while an inline edit is waiting
+      // for its assistant message to reach KT's event log.
+      if (state?.processing === false && chat.streamingId != null && chat.streamConnection !== socketGeneration) {
+        chat.streamingId = null
+        chat.ui.flushPending()
+      }
+    }
     // Only the event log names tool calls by their job id.
     if (chat.history?.stream === 'events') {
       // A job that started while the list was being read may not be in it yet, so only what was already running is settled.
@@ -949,6 +957,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       }
     } else if (frame.type === 'processing_start') {
       chat.processing = true
+      chat.streamConnection = socketGeneration
       chat.streamingId = turn || liveKey(chat)
       if (!frame.replay && !frame.history) chat.liveCompletion = { connection: socketGeneration, id: chat.streamingId }
     } else if (frame.type === 'image') {
@@ -959,6 +968,7 @@ export function createChat(graph, onChannelActivity, onCreatureFrame = () => {})
       }
     } else if (frame.type === 'text') {
       const previous = latestBoundary(chat.messages, turn, at)
+      chat.streamConnection = socketGeneration
       // A turn the socket joined halfway has no key yet; its first chunk opens one for all its text.
       chat.streamingId ||= turn || liveKey(chat)
       const id = assistantSegment(turn || chat.streamingId, previous)

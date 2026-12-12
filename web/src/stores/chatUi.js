@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 
-export const clientHello = { type: 'client_hello', protocol: 1, renderers: { 'kt.ui': 1 } }
+export const clientHello = { type: 'client_hello', protocol: 1, renderers: { 'kt.ui': 1, 'kt.app': 1 } }
 
 // KT keys inline blocks by the original assistant turn, branch and occurrence of
 // the block hash. A snapshot or an unnumbered live reply may lack that address.

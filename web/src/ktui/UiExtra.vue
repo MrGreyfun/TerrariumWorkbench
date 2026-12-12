@@ -2,7 +2,8 @@
 <template>
   <!-- kt.ui media, link and widget components: html, math, link, icon, gallery, compare, copy, timer, quiz, rating. -->
   <div v-if="type === 'html'" class="ktui-html" data-test="ktui-html">
-    <div class="ktui-note">Interactive HTML requires an app renderer.</div>
+    <AppFrame v-if="node.source && !ctx.streaming" :html="node.source" :path="path" :title="text(node.title || 'HTML preview')" :fixed-height="num(node.height, null)" />
+    <div v-else class="ktui-note">{{ ctx.streaming ? 'Rendering…' : 'Empty HTML block' }}</div>
   </div>
   <UiMath v-else-if="type === 'math'" :value="String(node.value ?? '')" :display="flagValue(node.display)" />
   <span v-else-if="type === 'link'" class="ktui-link-wrap">
@@ -69,6 +70,7 @@
 <script setup>
 import { computed, defineAsyncComponent, ref, useId } from "vue"
 import ImagePreviewDialog from "../components/ImagePreviewDialog.vue"
+import AppFrame from "../components/widgets/AppFrame.vue"
 import { useKtUi } from "./context.js"
 import { toDisplay, truthy } from "./expr.js"
 import { normalizeOptions, resolve, resolveText, safeImageSrc } from "./runtime.js"

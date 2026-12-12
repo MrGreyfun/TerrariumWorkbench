@@ -27,6 +27,24 @@ export async function requestResponse(url, { method = 'GET', body, signal, heade
   return response
 }
 
+// A KT app artifact lives in its session's artifact namespace, which can
+// differ from the runtime graph id. Never treat an arbitrary URL as an app.
+export async function requestAppDocument(url, sha256, signal) {
+  const match = typeof url === 'string' && /^\/api\/sessions\/([^/?#\\]+)\/artifacts\/apps\/docs\/([a-f0-9]{64})\.html$/.exec(url)
+  const namespace = match && decodeURIComponent(match[1])
+  if (!namespace || /[/\\\x00-\x1f]|^\.{1,2}$/.test(namespace) || (sha256 && match[2] !== sha256)) {
+    throw new Error('Invalid KT app document address.')
+  }
+  const response = await requestResponse(url, { signal })
+  const html = await response.text()
+  if (globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html))
+    const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+    if (hex !== match[2]) throw new Error('The app document does not match its saved version.')
+  }
+  return html
+}
+
 export function copyCreature(graphId, creatureId) {
   const base = `/api/workbench/sessions/${encodeURIComponent(graphId)}/creatures/${encodeURIComponent(creatureId)}`
   return request(`${base}/copy`, { method: 'POST' })
