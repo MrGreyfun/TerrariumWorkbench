@@ -4,6 +4,7 @@ import asyncio
 import re
 from contextlib import aclosing
 from time import monotonic
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -19,6 +20,7 @@ from kohakuterrarium.llm.presets.store import load_presets
 from kohakuterrarium.llm.profiles.backends import load_backends, load_yaml_store, profile_update
 from kohakuterrarium.llm.profiles.resolve import PresetAlreadyExists, _write_profile
 from kohakuterrarium.llm.profiles.types import LLMPreset
+from kohakuterrarium.llm.profiles.variations import normalize_variation_selections, parse_variation_selector
 from kohakuterrarium.studio.identity.llm.profiles import get_preset_definition
 from kohakuterrarium.studio.identity.llm.default import resolve_and_set_default
 
@@ -79,8 +81,34 @@ def preset_options():
     }
 
 
+class DefaultMerge(BaseModel):
+    selector: str
+    groups: list[Literal["reasoning", "thinking", "effort", "speed"]] = Field(min_length=1)
+
+
 class PresetRequest(ProfileRequest):
     retry_policy: dict | None = None
+    merge_default: DefaultMerge | None = None
+
+
+def _merge_default(merge: DefaultMerge, stored: LLMPreset, preset: LLMPreset):
+    # profile_update holds the lock and _write_profile serializes this same
+    # in-memory snapshot. No default change reaches disk if validation fails.
+    snapshot = load_yaml_store()
+    current = display_selector(snapshot.get("default_model") or "")
+    if current != merge.selector:
+        raise HTTPException(409, "The default model changed. Reload settings before saving.")
+    base, options = parse_variation_selector(current)
+    source = get_preset_definition(base)
+    if not source or (source.provider, source.name) != (preset.provider, preset.name):
+        raise HTTPException(409, "The default preset changed. Reload settings before saving.")
+    choices = normalize_variation_selections(options, stored)
+    if not set(merge.groups).issubset(choices):
+        raise HTTPException(409, "The model options changed. Reload settings before saving.")
+    remaining = {key: value for key, value in choices.items() if key not in merge.groups}
+    normalize_variation_selections(remaining, preset)
+    suffix = ",".join(f"{key}={value}" for key, value in remaining.items())
+    snapshot["default_model"] = f"{preset.provider}/{preset.name}" + (f"@{suffix}" if suffix else "")
 
 
 @router.post("/profiles", dependencies=[Depends(verify_admin_token)])
@@ -90,7 +118,7 @@ def save_preset(body: PresetRequest):
         raise HTTPException(400, "Name, model, and provider are required.")
     if body.catalog_model_id is not None and (not body.create_only or body.catalog_model_id != body.model):
         raise HTTPException(400, "A catalog save requires create_only and its original model ID.")
-    fields = body.model_dump(exclude={"create_only", "catalog_model_id"})
+    fields = body.model_dump(exclude={"create_only", "catalog_model_id", "merge_default"})
     fields["extra_body"] = fields["extra_body"] or {}
     try:
         with profile_update():
@@ -109,6 +137,10 @@ def save_preset(body: PresetRequest):
             preset = LLMPreset(**fields)
             if not body.create_only:
                 preset.inherit_context_fold(stored)
+            if body.merge_default:
+                if not stored or body.create_only:
+                    raise HTTPException(409, "Only an existing default preset can import model options.")
+                _merge_default(body.merge_default, stored, preset)
             _write_profile(preset)
     except PresetAlreadyExists as error:
         raise HTTPException(409, str(error)) from None

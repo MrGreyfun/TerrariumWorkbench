@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { presetEffort } from '../web/src/stores/presetEffort.js'
+import { presetEffort } from '../web/src/stores/presetControls.js'
 
 test('effort names preserve provider spelling and reject ambiguous selectors and duplicates', () => {
   const editor = { advanced: { extra_body: '{}', variation_groups: '{}' } }

@@ -67,6 +67,55 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
 
 class PresetOptionsTest(unittest.TestCase):
+    def test_default_merge_keeps_other_choices_and_rejects_stale_or_invalid_edits(self):
+        from kohakuterrarium.llm.profiles.resolve import resolve_controller_llm, set_default_model
+        from workbench import global_settings as settings
+
+        fields = dict(provider="codex", name="merge-test", model="fixture", variation_groups={
+            "speed": {"normal": {}, "fast": {"service_tier": "priority"}},
+            "reasoning": {"high": {"reasoning_effort": "high"}},
+            "style": {"brief": {"extra_body.style": "brief"}},
+        })
+        with TemporaryDirectory() as folder, patch.dict("os.environ", {"KT_CONFIG_DIR": folder}):
+            settings.save_preset(settings.PresetRequest(**fields))
+            selector = "codex/merge-test@high,speed=fast,style=brief,context=128k"
+            merge = dict(selector=selector, groups=["reasoning", "speed"])
+            edit = settings.PresetRequest(**fields, reasoning_effort="high", service_tier="priority", merge_default=merge)
+            set_default_model("codex/merge-test")
+            with self.assertRaises(HTTPException) as stale:
+                settings.save_preset(edit)
+            self.assertEqual(stale.exception.status_code, 409)
+            set_default_model(selector)
+            with self.assertRaises(HTTPException):
+                settings.save_preset(edit.model_copy(update={"max_context": -1}))
+            self.assertEqual(settings.load_yaml_store()["default_model"], selector)
+            self.assertFalse(settings.get_preset_definition("merge-test", "codex").service_tier)
+            settings.save_preset(edit)
+            saved = settings.load_yaml_store()["default_model"]
+            self.assertEqual(saved, "codex/merge-test@style=brief,context=128k")
+            profile = resolve_controller_llm({}, llm=saved)
+            self.assertEqual(profile.service_tier, "priority")
+            self.assertEqual(profile.reasoning_effort, "high")
+            self.assertEqual(profile.extra_body["style"], "brief")
+            self.assertEqual(profile.max_context, 128000)
+
+    def test_merge_maps_a_legacy_normal_copy_back_to_its_source_before_saving(self):
+        from workbench import global_settings as settings
+
+        fields = dict(provider="openai", name="normal-test", model="fixture", variation_groups={
+            "speed": {"normal": {}, "fast": {"extra_body.service_tier": "priority"}},
+        })
+        with TemporaryDirectory() as folder, patch.dict("os.environ", {"KT_CONFIG_DIR": folder}):
+            settings.save_preset(settings.PresetRequest(**fields, extra_body={"service_tier": "priority"}))
+            selector = "openai/normal-test@speed=normal"
+            settings.normal_default(settings.ModelTestRequest(model=selector))
+            self.assertIn("/workbench-", settings.load_yaml_store()["default_model"])
+            settings.save_preset(settings.PresetRequest(
+                **fields, merge_default={"selector": selector, "groups": ["speed"]},
+            ))
+            self.assertEqual(settings.load_yaml_store()["default_model"], "openai/normal-test")
+            self.assertNotIn("service_tier", settings.get_preset_definition("normal-test", "openai").extra_body)
+
     def test_normal_clears_priority_without_changing_the_source_preset(self):
         from kohakuterrarium.llm.profiles.resolve import resolve_controller_llm
         from workbench import global_settings as settings

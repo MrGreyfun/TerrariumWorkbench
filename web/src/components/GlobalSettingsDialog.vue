@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, provide, reactive, ref } from 'vue'
 import { request } from '../api/kt.js'
 import { createSettingsApi } from '../api/settings.js'
 import { preferences } from '../stores/preferences.js'
+import { modelCatalog } from '../stores/modelCatalog.js'
 import { version as workbenchVersion } from '../../package.json'
 import ModelsPanel from './ModelsPanel.vue'
 import UiIcon from './UiIcon.vue'
@@ -31,6 +32,7 @@ async function reload(section) {
     Object.assign(state, { backends: backends.backends, keys: keys.providers, types: types.backend_types, tools: tools.tools })
   } else if (section === 'models') {
     const [models, options, current] = await Promise.all([api.models(), api.presetOptions(), api.defaultModel()])
+    modelCatalog.value = models
     Object.assign(state, {
       models, options: options.presets, currentDefault: current.default_model?.includes('/workbench-')
         ? options.configured_default || current.default_model : current.default_model || '',

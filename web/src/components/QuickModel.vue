@@ -4,6 +4,7 @@ import SpeedButton from './SpeedButton.vue'
 import UiIcon from './UiIcon.vue'
 import { request, saveModelSettings } from '../api/kt.js'
 import { useAnchoredPopover } from '../composables/useAnchoredPopover.js'
+import { modelCatalog as catalog } from '../stores/modelCatalog.js'
 import {
   displayedReasoning, effortLabel, findPreset, modelBase, modelChoices, reasoningControl,
   selectedReasoning, speedControl, variationChoices, withReasoningChoice, withSpeed,
@@ -19,7 +20,6 @@ const loading = ref(false)
 const saving = ref(false)
 const savingSettings = ref(null)
 const error = ref('')
-const catalog = computed(() => props.chat.modelCatalog || [])
 const draftIndex = ref(null)
 const effortTrack = ref()
 const effortThumb = ref()
@@ -39,7 +39,7 @@ const speed = computed(() => {
   const preset = findPreset(catalog.value, selector)
   return speedControl(preset, variationChoices(selector, preset).speed)
 })
-const fast = computed(() => speed.value?.fast ?? settings.value?.fast_mode ?? false)
+const fast = computed(() => speed.value?.fast ?? (!catalog.value.length && Boolean(settings.value?.fast_mode)))
 const hasControls = computed(() => options.value.length || speed.value)
 
 // Restore the collapsed badge on reconnect, even before the first popover opens.
@@ -77,7 +77,7 @@ async function toggle(event) {
   if (revision !== loadRevision) return
   if (config.status === 'fulfilled') props.chat.settings = config.value
   else error.value = config.reason.message
-  if (models.status === 'fulfilled') props.chat.modelCatalog = models.value
+  if (models.status === 'fulfilled') catalog.value = models.value
   else if (!error.value) error.value = models.reason.message
   loading.value = false
   if (settings.value && !hasControls.value) await chooseModel()

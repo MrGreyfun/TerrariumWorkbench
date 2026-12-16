@@ -163,12 +163,34 @@ def save_settings(service, creature, values):
     store.flush()
 
 
+def available_model_choices(selector):
+    """Drop retired effort and speed choices from an existing Creature's picker."""
+    if not selector or "@" not in selector:
+        return selector
+    base, _, suffix = selector.partition("@")
+    preset = get_preset_definition(base)
+    if not preset:
+        return selector
+    # KT stores canonical group=option pairs. Leave context aliases and
+    # provider-specific groups untouched, and validate new requests normally.
+    retained = []
+    for choice in suffix.split(","):
+        group, _, option = choice.partition("=")
+        if group in {"reasoning", "thinking", "effort", "speed"} and option not in preset.variation_groups.get(group, {}):
+            continue
+        retained.append(choice)
+    return base + ("@" + ",".join(retained) if retained else "")
+
+
 def describe(service, creature):
     agent = creature.agent
     saved = settings_for(service, creature)
     selected = agent.llm_identifier()
-    model = saved.get("model", selected) if selected == saved.get("effective_model") else selected
-    profile = resolve_controller_llm({}, llm=selected) if selected else None
+    original = saved.get("model", selected) if selected == saved.get("effective_model") else selected
+    model = available_model_choices(original)
+    # KT may reorder options or bind a derived profile for sampling overrides.
+    effective = model if original == selected else available_model_choices(selected)
+    profile = resolve_controller_llm({}, llm=effective) if effective else None
     tools = [
         {
             "name": item["name"],
@@ -543,7 +565,7 @@ async def update_settings(service, creature, req, original):
     try:
         selected = req.model or original["model"]
         next_model = previous
-        if values or (selected and selected != original["model"]) or original["parameters"]:
+        if values or (selected and selected != previous) or original["parameters"]:
             next_model = effective_selector(creature.creature_id, selected, values)
         if next_model != previous:
             next_model = agent.switch_model(next_model)

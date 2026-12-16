@@ -533,6 +533,26 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(profile.extra_body["reasoning"]["effort"], "low")
                 self.assertEqual(profile.extra_body["service_tier"], "priority")
 
+                # Removing a capability in Global settings must not lock a Creature
+                # out of its model picker or discard an independent valid choice.
+                from kohakuterrarium.llm.profiles.resolve import save_profile
+
+                direct = client.put(path + "/settings", json={
+                    "prompt": selected.json()["prompt"], "root": selected.json()["pending_root"],
+                    "model": native + ",reasoning=max", "parameters": {},
+                })
+                self.assertEqual(direct.status_code, 200, direct.text)
+                save_profile(LLMPreset(
+                    name="chat-native-effort", provider="openai", model="test-model",
+                    variation_groups={"reasoning": {"max": {"extra_body.reasoning.effort": "max"}}},
+                ))
+                remaining = client.get(path + "/settings")
+                self.assertEqual(remaining.status_code, 200, remaining.text)
+                self.assertEqual(remaining.json()["model"], "openai/chat-native-effort@reasoning=max")
+                self.assertFalse(remaining.json()["fast_mode"])
+                switched = client.patch(path + "/settings", json={"model": "openai/chat-native-effort"})
+                self.assertEqual(switched.status_code, 200, switched.text)
+
     def test_settings_describe_tools_and_manage_custom_subagents(self):
         with self.client() as (client, scratch):
             from kohakuterrarium.testing.llm import ScriptedLLM

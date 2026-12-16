@@ -5,9 +5,9 @@ defineProps({ fast: Boolean, compact: Boolean })
 
 <template>
   <button type="button" class="speed-button" :class="{ compact }" :aria-pressed="fast"
-    aria-label="Fast mode" :title="fast ? 'Disable fast mode' : 'Enable fast mode'">
+    :aria-label="compact ? 'Fast mode' : 'Default speed'" :title="fast ? 'Disable fast mode' : 'Enable fast mode'">
     <UiIcon name="bolt" />
-    <template v-if="!compact">{{ fast ? 'Fast' : 'Normal' }}</template>
+    <template v-if="!compact">{{ fast ? 'fast' : 'normal' }}</template>
   </button>
 </template>
 

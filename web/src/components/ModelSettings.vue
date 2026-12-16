@@ -3,6 +3,7 @@ import { computed, inject, ref, watch } from 'vue'
 import ModelPresetForm from './ModelPresetForm.vue'
 import UiIcon from './UiIcon.vue'
 import { baseModelId, modelId } from '../api/settings.js'
+import { importDefaultChoices } from '../stores/presetControls.js'
 
 const props = defineProps({ provider: Object, types: Array, models: Array, options: Object, currentDefault: String, configuredDefault: String })
 const { api, run, reload, busy } = inject('globalSettings')
@@ -55,6 +56,9 @@ function openEditor(row = {}, mode = 'new', discoveredId = '') {
     advanced: Object.fromEntries(advancedFields.map(([field, , fallback]) => [
       field, JSON.stringify(details[field] ?? fallback, null, 2),
     ])),
+  }
+  if (['edit', 'override'].includes(mode) && isConfiguredDefault.value) {
+    editor.value.merge_default = importDefaultChoices(editor.value, props.provider, props.configuredDefault)
   }
   confirming.value = ''
 }
@@ -169,7 +173,7 @@ function testModel() {
       </div>
     </section>
 
-    <ModelPresetForm v-if="editor && !selected" :editor="editor" :advanced-fields="advancedFields" :busy="busy"
+    <ModelPresetForm v-if="editor && !selected" :editor="editor" :provider="provider" :advanced-fields="advancedFields" :busy="busy"
       @save="save" @cancel="editor = null" />
     <label v-if="models.length > 5" class="provider-search"><UiIcon name="search" /><input v-model="filter" type="search" aria-label="Find presets" placeholder="Find presets" /></label>
     <p v-if="!models.length" class="provider-empty-models">No model presets yet.</p>
@@ -182,7 +186,7 @@ function testModel() {
           <small v-else-if="row.available === false">Unavailable</small>
           <UiIcon name="chevron" />
         </button>
-        <ModelPresetForm v-if="editor && selected === modelId(row)" :editor="editor" :advanced-fields="advancedFields" :busy="busy"
+        <ModelPresetForm v-if="editor && selected === modelId(row)" :editor="editor" :provider="provider" :advanced-fields="advancedFields" :busy="busy"
           @save="save" @cancel="editor = null" />
         <section v-else-if="selected === modelId(row)" class="form-stack provider-model-detail">
           <p>{{ current.source === 'user' ? (options[selected]?.has_shipped_preset ? 'User override' : 'User preset') : 'Shipped preset' }} · {{ modelId(current) }}</p>
