@@ -3,6 +3,7 @@ defineProps({ name: { type: String, required: true } })
 
 // Drawn on a 24-unit grid so the 2-unit stroke stays crisp when rendered at 16px.
 const icons = {
+  bolt: ['M13.5 2 4 14h7l-1 8 10-12h-7.5z'],
   layers: ['M12 3l9 5-9 5-9-5z', 'M3 12l9 5 9-5', 'M3 16l9 5 9-5'],
   sliders: ['M4 7h3m5 0h8M4 17h9m5 0h2', 'M7 5h5v4H7z', 'M13 15h5v4h-5z'],
   pulse: ['M2 12h5l3-7 4 14 3-7h5'],

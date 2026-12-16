@@ -1,8 +1,13 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import SpeedButton from './SpeedButton.vue'
+import UiIcon from './UiIcon.vue'
 import { request, saveModelSettings } from '../api/kt.js'
 import { useAnchoredPopover } from '../composables/useAnchoredPopover.js'
-import { displayedReasoning, effortLabel, modelBase, modelChoices, reasoningControl, withReasoningChoice } from '../stores/modelReasoning.js'
+import {
+  displayedReasoning, effortLabel, findPreset, modelBase, modelChoices, reasoningControl,
+  selectedReasoning, speedControl, variationChoices, withReasoningChoice, withSpeed,
+} from '../stores/modelReasoning.js'
 
 const props = defineProps({ graphId: String, creature: Object, chat: Object })
 const { anchor, panel, panelId, onToggle } = useAnchoredPopover({ width: 276, maxHeight: 328 })
@@ -14,7 +19,7 @@ const loading = ref(false)
 const saving = ref(false)
 const savingSettings = ref(null)
 const error = ref('')
-const catalog = ref([])
+const catalog = computed(() => props.chat.modelCatalog || [])
 const draftIndex = ref(null)
 const effortTrack = ref()
 const effortThumb = ref()
@@ -29,7 +34,26 @@ const base = computed(() => modelBase(settings.value?.model))
 const label = computed(() => base.value.split('/').at(-1) || props.chat.model.model || props.creature.model || 'Model')
 const control = computed(() => reasoningControl(catalog.value, settings.value?.model))
 const options = computed(() => control.value?.options || [])
+const speed = computed(() => {
+  const selector = settings.value?.model
+  const preset = findPreset(catalog.value, selector)
+  return speedControl(preset, variationChoices(selector, preset).speed)
+})
+const fast = computed(() => speed.value?.fast ?? settings.value?.fast_mode ?? false)
+const hasControls = computed(() => options.value.length || speed.value)
+
+// Restore the collapsed badge on reconnect, even before the first popover opens.
+watch(() => [route.value, props.chat.model.llm_name, props.chat.settings], async (_, __, cleanup) => {
+  if (settings.value || !props.chat.model.llm_name) return
+  let active = true
+  cleanup(() => { active = false })
+  try {
+    const config = await request(route.value)
+    if (active && !settings.value) props.chat.settings = config
+  } catch { /* Opening the panel retries and surfaces errors. */ }
+}, { immediate: true })
 const legacyEffort = computed(() => settings.value?.parameters?.reasoning_effort)
+const appliedChoice = computed(() => selectedReasoning(settings.value?.model, control.value, legacyEffort.value))
 const displayedEffort = computed(() => displayedReasoning(settings.value?.model, control.value, legacyEffort.value))
 const appliedIndex = computed(() => Math.max(0, options.value.indexOf(displayedEffort.value)))
 const index = computed(() => draftIndex.value ?? appliedIndex.value)
@@ -53,10 +77,10 @@ async function toggle(event) {
   if (revision !== loadRevision) return
   if (config.status === 'fulfilled') props.chat.settings = config.value
   else error.value = config.reason.message
-  if (models.status === 'fulfilled') catalog.value = models.value
+  if (models.status === 'fulfilled') props.chat.modelCatalog = models.value
   else if (!error.value) error.value = models.reason.message
   loading.value = false
-  if (settings.value && !options.value.length) await chooseModel()
+  if (settings.value && !hasControls.value) await chooseModel()
 }
 
 async function chooseModel() {
@@ -93,7 +117,7 @@ async function apply(body) {
 
 async function selectModel(model) {
   if (model !== base.value && !(await apply({ model, reasoning_effort: null }))) return
-  if (options.value.length) await showEffort()
+  if (hasControls.value) await showEffort()
   else await chooseModel()
 }
 
@@ -157,13 +181,14 @@ function clearEffortPointer() {
 
 <template>
   <button ref="anchor" type="button" class="quick-model-button" aria-haspopup="dialog" :aria-expanded="open" :popovertarget="panelId" :title="[label, displayedEffort && effortLabel(displayedEffort)].filter(Boolean).join(' · ')">
-    <span>{{ label }}</span><small v-if="displayedEffort">{{ effortLabel(displayedEffort) }}</small><span class="composer-chevron" aria-hidden="true" />
+    <UiIcon v-if="fast" name="bolt" class="fast-badge" />
+    <span class="model-label">{{ label }}</span><small v-if="displayedEffort">{{ effortLabel(displayedEffort) }}</small><span class="composer-chevron" aria-hidden="true" />
   </button>
   <section :id="panelId" ref="panel" popover="auto" role="dialog" aria-label="Model settings" class="quick-model-panel" @toggle="toggle">
     <div v-if="loading" class="model-panel-message" role="status">Loading model settings…</div>
     <template v-else-if="choosingModel">
       <header class="model-list-header">
-        <button v-if="options.length" type="button" class="model-back" aria-label="Back to reasoning effort" @click="showEffort">‹</button>
+        <button v-if="hasControls" type="button" class="model-back" aria-label="Back to model controls" @click="showEffort">‹</button>
         <span>Choose model</span>
       </header>
       <div class="model-choices">
@@ -174,6 +199,7 @@ function clearEffortPointer() {
       </div>
     </template>
     <div v-else class="effort-panel">
+      <SpeedButton v-if="speed" compact :fast="fast" :disabled="disabled" @click="apply({ model: withSpeed(settings.model, speed.next) })" />
       <p v-if="options.length" class="effort-heading">{{ selectedEffort }}</p>
       <button ref="modelButton" type="button" class="model-list-trigger" :disabled="saving || !settings" :aria-label="`Choose model, current model ${label}`" @click="chooseModel">{{ label }}<span class="composer-chevron" aria-hidden="true" /></button>
       <div v-if="options.length > 1" class="effort-control" :class="{ 'effort-default': !hasSelection }" :style="{ '--effort-progress': effortFraction }" @pointermove="moveEffortPointer" @pointerleave="clearEffortPointer" @pointercancel="clearEffortPointer">

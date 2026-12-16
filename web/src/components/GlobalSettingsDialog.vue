@@ -32,7 +32,8 @@ async function reload(section) {
   } else if (section === 'models') {
     const [models, options, current] = await Promise.all([api.models(), api.presetOptions(), api.defaultModel()])
     Object.assign(state, {
-      models, options: options.presets, currentDefault: current.default_model || '',
+      models, options: options.presets, currentDefault: current.default_model?.includes('/workbench-')
+        ? options.configured_default || current.default_model : current.default_model || '',
       configuredDefault: options.configured_default || '',
     })
   } else {

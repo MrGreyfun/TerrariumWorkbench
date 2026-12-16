@@ -16,10 +16,14 @@ export function modelChoices(catalog, selector, fallbackName) {
     : choices
 }
 
-export function reasoningControl(catalog, selector) {
+export function findPreset(catalog, selector) {
   const name = modelBase(selector)
   const matches = catalog.filter(model => `${model.provider}/${model.name}` === name || model.name === name)
-  const preset = matches.length === 1 ? matches[0] : null
+  return matches.length === 1 ? matches[0] : null
+}
+
+export function reasoningControl(catalog, selector) {
+  const preset = findPreset(catalog, selector)
   const groups = preset?.variation_groups || {}
   const group = ['reasoning', 'thinking', 'effort'].find(key => Object.keys(groups[key] || {}).length)
   if (!group) return null
@@ -38,6 +42,35 @@ export function reasoningControl(catalog, selector) {
 function selections(selector) {
   const separator = selector?.indexOf('@') ?? -1
   return separator < 0 ? [] : selector.slice(separator + 1).split(',').map(value => value.trim()).filter(Boolean)
+}
+
+export function variationChoices(selector, preset) {
+  const groups = preset?.variation_groups || {}
+  const choices = {}
+  for (const part of selections(selector)) {
+    const [key, value] = part.split('=').map(item => item.trim())
+    if (value) choices[key] = value
+    else {
+      const group = Object.keys(groups).find(name => Object.hasOwn(groups[name], key))
+      if (group) choices[group] = key
+    }
+  }
+  return choices
+}
+
+export function speedControl(preset, choice) {
+  const speed = preset?.variation_groups?.speed
+  if (!speed?.fast || Object.keys(speed).some(key => !['fast', 'normal'].includes(key))) return null
+  const priority = [preset.service_tier, preset.extra_body?.service_tier].includes('priority')
+  if (priority && !speed.normal) return null
+  const fast = choice ? choice === 'fast' : priority
+  return { fast, next: fast ? (priority ? 'normal' : '') : 'fast' }
+}
+
+export function withSpeed(selector, next) {
+  const choices = selections(selector).filter(item => !/^speed\s*=|^(fast|normal)$/.test(item))
+  if (next) choices.push('speed=' + next)
+  return modelBase(selector) + (choices.length ? '@' + choices.join(',') : '')
 }
 
 function belongsToControl(selection, control) {

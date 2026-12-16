@@ -2,6 +2,8 @@
 import { computed, inject, ref, watch } from 'vue'
 import ModelPresetForm from './ModelPresetForm.vue'
 import UiIcon from './UiIcon.vue'
+import SpeedButton from './SpeedButton.vue'
+import { speedControl, variationChoices } from '../stores/modelReasoning.js'
 import { baseModelId, modelId } from '../api/settings.js'
 
 const props = defineProps({ provider: Object, types: Array, models: Array, options: Object, currentDefault: String, configuredDefault: String })
@@ -38,8 +40,9 @@ const discoveryRows = computed(() => (discovered.value || []).flatMap(row =>
     : [row],
 ).filter(row => `${row.id} ${row.name || ''} ${row.preset?.name || ''}`.toLowerCase().includes(search.value.toLowerCase())))
 
-watch(selected, () => {
-  variations.value = {}
+const speed = computed(() => speedControl(current.value, variations.value.speed))
+watch([selected, () => props.currentDefault], () => {
+  variations.value = selected.value === baseModelId(props.currentDefault) ? variationChoices(props.currentDefault, current.value) : {}
   confirming.value = ''
 })
 
@@ -194,13 +197,18 @@ function testModel() {
           <p v-if="boundToCreature">This model runs through its package’s Creature and cannot use the standalone model test.</p>
           <p v-else-if="current.available === false">Configure this provider before using the model.</p>
           <div v-if="Object.keys(current.variation_groups || {}).length" class="global-settings-fields">
-            <label v-for="(choices, group) in current.variation_groups" :key="group">
-              {{ group }}
-              <select :value="variations[group] || ''" :disabled="busy" @change="variations[group] = $event.target.value">
-                <option value="">Preset default</option>
-                <option v-for="(_, option) in choices" :key="option" :value="option">{{ option }}</option>
-              </select>
-            </label>
+            <template v-for="(choices, group) in current.variation_groups" :key="group">
+              <label v-if="group === 'speed' && speed">Speed
+                <SpeedButton :fast="speed.fast" :disabled="busy" @click="variations.speed = speed.next" />
+              </label>
+              <label v-else>
+                {{ group === 'reasoning' ? 'Reasoning effort' : group }}
+                <select :value="variations[group] || ''" :disabled="busy" @change="variations[group] = $event.target.value">
+                  <option value="">Preset default</option>
+                  <option v-for="(_, option) in choices" :key="option" :value="option">{{ option }}</option>
+                </select>
+              </label>
+            </template>
           </div>
           <div class="global-settings-actions">
             <button type="button" :disabled="busy || current.available === false || (!!configuredDefault && testSelector === currentDefault)" @click="setDefault(testSelector)">Set as default</button>

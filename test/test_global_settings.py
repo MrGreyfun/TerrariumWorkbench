@@ -67,6 +67,35 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
 
 class PresetOptionsTest(unittest.TestCase):
+    def test_normal_clears_priority_without_changing_the_source_preset(self):
+        from kohakuterrarium.llm.profiles.resolve import resolve_controller_llm
+        from workbench import global_settings as settings
+        from workbench.configuration import effective_selector, profile_capabilities
+
+        with TemporaryDirectory() as folder, patch.dict("os.environ", {"KT_CONFIG_DIR": folder}):
+            for path in ("service_tier", "extra_body.service_tier"):
+                fields = {"service_tier": "priority"} if path == "service_tier" else {"extra_body": {"service_tier": "priority"}}
+                name = "priority-" + path.split(".")[0]
+                settings.save_preset(settings.PresetRequest(
+                    provider="openai", name=name, model="example", variation_groups={
+                        "speed": {"normal": {}, "fast": {path: "priority"}},
+                        "reasoning": {"ultra": {"reasoning_effort": "ultra"}},
+                    }, **fields,
+                ))
+                base = "openai/" + name
+                selector = base + "@reasoning=ultra,speed=normal"
+                result = settings.normal_default(settings.ModelTestRequest(model=selector))
+                self.assertEqual(result["default_model"], selector)
+                self.assertEqual(settings.preset_options()["configured_default"], selector)
+                for values in ({}, {"temperature": 0.3}):
+                    profile = resolve_controller_llm({}, llm=effective_selector("test", selector, values))
+                    self.assertFalse(profile.service_tier)
+                    self.assertNotIn("service_tier", profile.extra_body)
+                    self.assertEqual(profile.reasoning_effort, "ultra")
+                source = resolve_controller_llm({}, llm=base)
+                self.assertIn("priority", (source.service_tier, source.extra_body.get("service_tier")))
+                self.assertEqual(profile_capabilities(source)["reasoning_effort"], ["ultra"])
+
     def test_discovery_ignores_creature_overrides_when_matching_and_importing(self):
         from kohakuterrarium.llm.discovery import DiscoveredModel
         from workbench import global_settings

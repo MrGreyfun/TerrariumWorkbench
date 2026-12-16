@@ -26,6 +26,7 @@ from kohakuterrarium.studio.identity.llm.profiles import get_preset_definition
 from kohakuterrarium.studio.sessions.registry import session_pwd
 
 from workbench.sessions import graph_project, graph_store, project_directory
+from workbench.model_speed import display_selector, normal_selector
 
 router = APIRouter(prefix="/sessions/{graph_id}/creatures/{creature_id}")
 SETTINGS_KEY = "workbench_settings"
@@ -181,7 +182,9 @@ def describe(service, creature):
     ]
     return {
         "prompt": agent.config.system_prompt,
-        "model": model,
+        "model": display_selector(model) if model else model,
+        "fast_mode": bool(profile and (profile.selected_variations.get("speed") == "fast"
+                                      or "priority" in (profile.service_tier, profile.extra_body.get("service_tier")))),
         "effective_model": selected,
         "effective_reasoning_effort": profile.reasoning_effort if profile else None,
         "context_window": profile.context_window if profile else None,
@@ -449,6 +452,7 @@ async def update_subagent(
 
 
 def effective_selector(creature_id, selector, values):
+    selector = normal_selector(selector)
     profile = resolve_controller_llm({}, llm=selector)
     if profile is None:
         raise ValueError(f"Model profile not found: {selector}")

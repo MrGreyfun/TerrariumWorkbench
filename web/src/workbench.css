@@ -769,7 +769,10 @@ body:has(.configuration-dialog[open]) { overflow: hidden; }
 .composer-chevron { flex: none; width: 5px; height: 5px; margin: -2px 2px 0; border-right: 1.3px solid currentColor; border-bottom: 1.3px solid currentColor; transform: rotate(45deg); }
 .composer .quick-model-button { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 27px; max-width: 65%; padding: 4px 8px; border: 0; border-radius: 999px; background: #ecf0ed; font-size: 11px; white-space: nowrap; }
 .composer .quick-model-button:hover, .composer .quick-model-button[aria-expanded="true"] { background: var(--accent-soft); }
-.quick-model-button > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.quick-model-button .model-label { overflow: hidden; text-overflow: ellipsis; }
+.quick-model-button .fast-badge { width: 13px; height: 13px; flex: none; fill: currentColor; }
+.effort-panel { position: relative; }
+.effort-panel:has(.speed-button) :is(.effort-heading, .model-list-trigger) { max-width: calc(100% - 58px); overflow-wrap: anywhere; }
 .quick-model-button small { flex: none; font-size: inherit; }
 .quick-model-panel, .chat-usage-panel, .chat-jobs-panel { position: fixed; inset: auto; margin: 0; overflow: auto; border: 1px solid var(--line); border-radius: 13px; box-shadow: 0 7px 24px #20304026; background: var(--paper); color: var(--ink); font-size: 12px; }
 .quick-model-panel { padding: 6px; }

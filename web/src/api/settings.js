@@ -60,7 +60,9 @@ export function createSettingsApi(getToken) {
     models: () => request('/api/catalog/models'),
     presetOptions: () => request('/api/workbench/settings/preset-options', options()),
     defaultModel: () => kt('/default-model'),
-    setDefault: name => kt('/default-model', 'POST', { name }),
+    setDefault: name => /[@,]speed=normal(?:,|$)/.test(name)
+      ? request('/api/workbench/settings/normal-default', options('POST', { model: name }))
+      : kt('/default-model', 'POST', { name }),
     saveProfile: body => request('/api/workbench/settings/profiles', options('POST', body)),
     removeProfile: (provider, name) => kt(`/profiles/${encode(provider)}/${encode(name)}`, 'DELETE'),
     testModel: model => request('/api/workbench/settings/test-model', options('POST', { model })),

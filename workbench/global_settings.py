@@ -20,6 +20,9 @@ from kohakuterrarium.llm.profiles.backends import load_backends, load_yaml_store
 from kohakuterrarium.llm.profiles.resolve import PresetAlreadyExists, _write_profile
 from kohakuterrarium.llm.profiles.types import LLMPreset
 from kohakuterrarium.studio.identity.llm.profiles import get_preset_definition
+from kohakuterrarium.studio.identity.llm.default import resolve_and_set_default
+
+from workbench.model_speed import display_selector, normal_selector
 
 router = APIRouter(prefix="/settings")
 
@@ -72,7 +75,7 @@ def preset_options():
         }
     return {
         "presets": {f"{provider}/{name}": row for (provider, name), row in options.items()},
-        "configured_default": load_yaml_store().get("default_model", ""),
+        "configured_default": display_selector(load_yaml_store().get("default_model") or ""),
     }
 
 
@@ -119,6 +122,17 @@ class ModelTestRequest(BaseModel):
     model: str = Field(min_length=1, max_length=512)
 
 
+@router.post("/normal-default", dependencies=[Depends(verify_admin_token)])
+def normal_default(body: ModelTestRequest):
+    try:
+        identifier, error = resolve_and_set_default(normal_selector(body.model))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if error:
+        raise HTTPException(400, error)
+    return {"status": "set", "default_model": display_selector(identifier)}
+
+
 @router.post("/test-model", dependencies=[Depends(verify_admin_token)])
 async def test_model(body: ModelTestRequest):
     """Send a short isolated prompt using the saved KT model and credentials."""
@@ -129,7 +143,7 @@ async def test_model(body: ModelTestRequest):
     provider = None
     try:
         async with asyncio.timeout(30):
-            provider = create_llm_from_profile_name(body.model)
+            provider = create_llm_from_profile_name(normal_selector(body.model))
             limit = min(provider.config.max_tokens or 256, 256)
             messages = [{"role": "user", "content": "Reply with OK."}]
             received_text = False
