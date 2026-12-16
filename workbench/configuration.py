@@ -22,6 +22,7 @@ from kohakuterrarium.llm.profiles.resolve import create_preset, get_profile, res
 from kohakuterrarium.llm.profiles.types import LLMPreset
 from kohakuterrarium.prompt.template import render_template_safe
 from kohakuterrarium.studio._runtime import as_engine
+from kohakuterrarium.studio.identity.llm.profiles import get_preset_definition
 from kohakuterrarium.studio.sessions.registry import session_pwd
 
 from workbench.sessions import graph_project, graph_store, project_directory
@@ -118,7 +119,15 @@ def profile_capabilities(profile):
     model = profile.model.lower()
     backend = profile.backend_type
     reasoning = {}
-    if profile.reasoning_effort or backend in {"openai-codex", "openai-codex-chatgpt", "codex-oauth"}:
+    preset = get_preset_definition(profile.name, profile.provider)
+    groups = preset.variation_groups if preset else {}
+    choices = next((groups[key] for key in ("reasoning", "thinking", "effort") if groups.get(key)), {})
+    if choices:
+        # Only expose legacy top-level overrides for matching wire formats.
+        levels = [patch["reasoning_effort"] for patch in choices.values() if set(patch) == {"reasoning_effort"}]
+        if levels:
+            reasoning["reasoning_effort"] = levels
+    elif profile.reasoning_effort or backend in {"openai-codex", "openai-codex-chatgpt", "codex-oauth"}:
         reasoning["reasoning_effort"] = ["none", "minimal", "low", "medium", "high", "xhigh"]
     anthropic = backend.startswith("anthropic")
     openai = backend == "openai"
