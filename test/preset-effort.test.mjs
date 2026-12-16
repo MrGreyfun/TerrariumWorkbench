@@ -2,6 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { presetEffort } from '../web/src/stores/presetEffort.js'
 
+test('effort names preserve provider spelling and reject ambiguous selectors and duplicates', () => {
+  const editor = { advanced: { extra_body: '{}', variation_groups: '{}' } }
+  for (const key of ['xhigh', '2.5', 'Custom Level', '快速', '__proto__']) {
+    assert.equal(presetEffort(editor).update(key, true), true)
+    assert.equal(presetEffort(editor).update(key, true), false)
+    assert.equal(JSON.parse(editor.advanced.variation_groups).reasoning[key].reasoning_effort, key)
+    presetEffort(editor).select(key)
+    assert.equal(presetEffort(editor).update(key, false), true)
+    assert.equal(editor.reasoning_effort, '')
+  }
+  for (const key of ['', '  ', 'a,b', 'a=b', 'a@b']) assert.equal(presetEffort(editor).update(key, true), false)
+})
+
 test('nested defaults and supported options round trip independently of other fields', () => {
   const editor = { advanced: { extra_body: '{"reasoning":{"effort":"high","summary":"auto"}}',
     variation_groups: '{"effort":{"high":{"extra_body.reasoning.effort":"high"}},"speed":{"normal":{}}}' } }

@@ -38,9 +38,11 @@ export function presetEffort(editor, previous = {}) {
     }
   }
   function update(key, add) {
-    if (!editable || !/^[a-z][a-z0-9_-]*$/i.test(key) || Object.hasOwn(choices, key) === add) return false
-    if (add) choices[key] = { [path]: key }
-    else {
+    if (!editable || Object.hasOwn(choices, key) === add) return false
+    if (add) {
+      if (!key.trim() || /[@,=]/.test(key)) return false
+      Object.defineProperty(choices, key, { value: { [path]: key }, enumerable: true, configurable: true })
+    } else {
       delete choices[key]
       if (current === key) select('')
     }

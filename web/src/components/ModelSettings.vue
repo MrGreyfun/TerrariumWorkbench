@@ -2,8 +2,6 @@
 import { computed, inject, ref, watch } from 'vue'
 import ModelPresetForm from './ModelPresetForm.vue'
 import UiIcon from './UiIcon.vue'
-import SpeedButton from './SpeedButton.vue'
-import { speedControl, variationChoices } from '../stores/modelReasoning.js'
 import { baseModelId, modelId } from '../api/settings.js'
 
 const props = defineProps({ provider: Object, types: Array, models: Array, options: Object, currentDefault: String, configuredDefault: String })
@@ -14,7 +12,6 @@ const discovered = ref(null)
 const discoveredAt = ref('')
 const editor = ref(null)
 const confirming = ref('')
-const variations = ref({})
 const search = ref('')
 const advancedFields = [
   ['extra_body', 'Extra request body', {}],
@@ -30,19 +27,14 @@ const current = computed(() => props.models.find(row => modelId(row) === selecte
 const boundToCreature = computed(() => Boolean(current.value?.exclusive_to
   || props.types.find(type => type.name === current.value?.backend_type)?.creature_class))
 const canDiscover = computed(() => props.provider.model_discovery || props.provider.name === 'google-antigravity')
-const testSelector = computed(() => {
-  const options = Object.entries(variations.value).filter(([, value]) => value).map(([group, value]) => `${group}=${value}`)
-  return selected.value + (options.length ? '@' + options.join(',') : '')
-})
+const isConfiguredDefault = computed(() => Boolean(props.configuredDefault && baseModelId(props.currentDefault) === selected.value))
 const discoveryRows = computed(() => (discovered.value || []).flatMap(row =>
   row.preset_choices?.length
     ? row.preset_choices.map(name => ({ ...row, preset: { ...row.preset, name } }))
     : [row],
 ).filter(row => `${row.id} ${row.name || ''} ${row.preset?.name || ''}`.toLowerCase().includes(search.value.toLowerCase())))
 
-const speed = computed(() => speedControl(current.value, variations.value.speed))
-watch([selected, () => props.currentDefault], () => {
-  variations.value = selected.value === baseModelId(props.currentDefault) ? variationChoices(props.currentDefault, current.value) : {}
+watch(selected, () => {
   confirming.value = ''
 })
 
@@ -143,7 +135,7 @@ function remove() {
 
 function testModel() {
   return run(async () => {
-    const result = await api.testModel(testSelector.value)
+    const result = await api.testModel(selected.value)
     confirming.value = ''
     return `Model responded in ${result.elapsed_ms} ms.`
   })
@@ -196,23 +188,9 @@ function testModel() {
           <p>{{ current.source === 'user' ? (options[selected]?.has_shipped_preset ? 'User override' : 'User preset') : 'Shipped preset' }} · {{ modelId(current) }}</p>
           <p v-if="boundToCreature">This model runs through its package’s Creature and cannot use the standalone model test.</p>
           <p v-else-if="current.available === false">Configure this provider before using the model.</p>
-          <div v-if="Object.keys(current.variation_groups || {}).length" class="global-settings-fields">
-            <template v-for="(choices, group) in current.variation_groups" :key="group">
-              <label v-if="group === 'speed' && speed">Speed
-                <SpeedButton :fast="speed.fast" :disabled="busy" @click="variations.speed = speed.next" />
-              </label>
-              <label v-else>
-                {{ group === 'reasoning' ? 'Reasoning effort' : group }}
-                <select :value="variations[group] || ''" :disabled="busy" @change="variations[group] = $event.target.value">
-                  <option value="">Preset default</option>
-                  <option v-for="(_, option) in choices" :key="option" :value="option">{{ option }}</option>
-                </select>
-              </label>
-            </template>
-          </div>
           <div class="global-settings-actions">
-            <button type="button" :disabled="busy || current.available === false || (!!configuredDefault && testSelector === currentDefault)" @click="setDefault(testSelector)">Set as default</button>
-            <button v-if="configuredDefault && baseModelId(currentDefault) === selected" type="button" :disabled="busy" @click="setDefault('')">Clear default</button>
+            <button type="button" :disabled="busy || current.available === false || isConfiguredDefault" @click="setDefault(selected)">Set as default model</button>
+            <button v-if="isConfiguredDefault" type="button" :disabled="busy" @click="setDefault('')">Clear default model</button>
             <button type="button" :disabled="busy || provider.source === 'missing'" @click="openEditor(current, current.source === 'user' ? 'edit' : 'override')">{{ current.source === 'user' ? 'Edit preset' : 'Customize preset' }}</button>
             <button type="button" :disabled="busy || provider.source === 'missing'" @click="openEditor(current, 'copy')">Duplicate</button>
             <button type="button" :disabled="busy || current.available === false || boundToCreature"
@@ -220,7 +198,7 @@ function testModel() {
             <button v-if="current.source === 'user'" type="button" :disabled="busy" @click="confirming = 'remove'">Remove preset</button>
           </div>
           <div v-if="confirming" class="preview">
-            <p v-if="confirming === 'test'">Send one short request to {{ testSelector }}? It may consume provider quota.</p>
+            <p v-if="confirming === 'test'">Send one short request to {{ selected }}? It may consume provider quota.</p>
             <p v-else>Remove {{ selected }}?<template v-if="options[selected]?.has_shipped_preset"> The shipped preset will be restored.</template></p>
             <div class="global-settings-actions">
               <button v-if="confirming === 'test'" type="button" :disabled="busy" @click="testModel">Send test request</button>
